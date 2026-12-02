@@ -26,10 +26,10 @@ Step-by-step instructions for building the app described in [SPEC.md](SPEC.md). 
 *About 1 hour.* Start the items that depend on other people first, so the answers are back by the time you need them.
 
 - [x] **Check the CS 452 requirements** (spec §15). If the course asks for specific database features (views, triggers, transactions) or a write-up format, note them now so they can shape Phases 1 and 3.
-- [ ] **Pick the buildings.** JKB goes first, in Phase 2. Choose 1–3 more for Phase 7 that are close to JKB, so routes between them use the walkways you'll already have loaded. TMCB and MARB match the spec's examples.
-- [ ] **Look up the building hours** for those buildings and write them to `data/building_hours.csv` with the columns `code,day_of_week,open,close`. Day 0 is Sunday, and a missing row means closed that day.
-- [ ] **Confirm Render and magic link** (spec §15). Phases 5 and 6 assume both.
-- [ ] **Install the tools:** Node 22 LTS or newer, the Supabase CLI (`brew install supabase/tap/supabase`) and QGIS. `psql` is optional, because the Supabase dashboard's SQL Editor works too.
+- [x] **Pick the buildings.** JKB goes first, in Phase 2. Choose 1–3 more for Phase 7 that are close to JKB, so routes between them use the walkways you'll already have loaded. TMCB and MARB match the spec's examples.
+- [x] **Look up the building hours** for those buildings and write them to `data/building_hours.csv` with the columns `code,day_of_week,open,close`. Day 0 is Sunday, and a missing row means closed that day.
+- [x] **Confirm Render and magic link** (spec §15). Phases 5 and 6 assume both.
+- [x] **Install the tools:** Node 22 LTS or newer, the Supabase CLI (`brew install supabase/tap/supabase`) and QGIS. `psql` is optional, because the Supabase dashboard's SQL Editor works too.
 - [x] **Create the repo skeleton** (spec §11):
   ```bash
   mkdir -p server data
