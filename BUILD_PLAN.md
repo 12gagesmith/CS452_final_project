@@ -55,21 +55,21 @@ Step-by-step instructions for building the app described in [SPEC.md](SPEC.md). 
 
 *About 2 hours. Spec §14, step 1.*
 
-- [ ] **Create the Supabase project `campus-dev`.** Pick a US West region, which is closest to Utah and to Render's Oregon region. Save the database password in your password manager.
-- [ ] **Link the CLI** from the repo root:
+- [x] **Create the Supabase project `campus-dev`.** Pick a US West region, which is closest to Utah and to Render's Oregon region. Save the database password in your password manager.
+- [x] **Link the CLI** from the repo root:
   ```bash
   supabase init
   supabase login
   supabase link --project-ref <campus-dev project ref>
   ```
-- [ ] **Write the first migration.** Run `supabase migration new init_schema`, then paste in the migration from spec §5 and the `routable_edges` function from spec §6. Replace the first line with these two, so the extensions go in Supabase's `extensions` schema:
+- [x] **Write the first migration.** Run `supabase migration new init_schema`, then paste in the migration from spec §5 and the `routable_edges` function from spec §6. Replace the first line with these two, so the extensions go in Supabase's `extensions` schema:
   ```sql
   create extension if not exists postgis   with schema extensions;
   create extension if not exists pgrouting with schema extensions;
   ```
   Otherwise PostGIS puts its `spatial_ref_sys` table in `public`, where the Data API exposes it and Supabase's security advisor flags it.
-- [ ] **Push it:** `supabase db push`.
-- [ ] **Confirm that pgRouting works.** In the SQL Editor:
+- [x] **Push it:** `supabase db push`.
+- [x] **Confirm that pgRouting works.** In the SQL Editor:
   ```sql
   select pgr_version();
 
@@ -80,17 +80,21 @@ Step-by-step instructions for building the app described in [SPEC.md](SPEC.md). 
     array[1, 2, 3]);
   ```
   You should get two paths (1 → 2 and 2 → 3). If `pgr_dijkstraVia` errors, use the `pgr_dijkstra` fallback (spec §6). Its "combinations" form routes every leg in one call. Either way, record the result in spec §15.
-- [ ] **Confirm that the Data API returns nothing:**
+- [x] **Confirm that the Data API returns nothing:**
   ```bash
   curl "https://<ref>.supabase.co/rest/v1/rooms?select=*" -H "apikey: <publishable key>"
   ```
-  It should print `[]`.
-- [ ] **Fill in `server/.env`:**
+  It should print `[]` or a `permission denied for table rooms` error (code `42501`). Both mean the API can't read the table (spec §8):
+  - `[]`: the `anon` role may read the table, but RLS hides every row.
+  - Permission denied: the project never gave `anon` access to the table, so Postgres refuses before RLS is checked.
+
+  Don't run the `GRANT` that the error message suggests. Any rows in the output mean the check failed.
+- [x] **Fill in `server/.env`:**
   - `DATABASE_URL` is the Session pooler string, from the dashboard's **Connect** button. If your password has special characters, URL-encode them.
   - `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` come from the project's API settings.
-- [ ] **Update SPEC.md** with [change 1](#changes-to-fold-into-the-spec), and tick it there.
+- [x] **Update SPEC.md** with [change 1](#changes-to-fold-into-the-spec), and tick it there.
 
-**Done when:** the migration is in `supabase/migrations/`, both SQL checks pass, and the curl prints `[]`. Commit.
+**Done when:** the migration is in `supabase/migrations/`, both SQL checks pass, and the curl prints `[]` or a permission-denied error. Commit.
 
 ---
 
@@ -382,7 +386,7 @@ client/src/
   ```bash
   cd server && node --env-file=.env.demo scripts/seed.js && node --env-file=.env.demo scripts/check-graph.js
   ```
-  Run the Data API curl from Phase 1 against `campus-demo` too.
+  Run the Data API curl from Phase 1 against `campus-demo` too. As before, `[]` or a permission-denied error passes, and any rows fail.
 - [ ] **Add a root `package.json`,** so Render's commands stay short:
   ```json
   {
@@ -426,7 +430,7 @@ client/src/
 This plan adds to or changes the spec in the places below. They're accepted, but SPEC.md should describe what's actually built, so each change goes into the spec **when it's implemented**: update the named section in the same commit as the code, then tick the box here. Each phase ends with a reminder. If a change ends up built differently than described here, write what was built into the spec.
 
 **Phase 1**
-- [ ] **1. PostGIS and pgRouting go in the `extensions` schema** (§5).
+- [x] **1. PostGIS and pgRouting go in the `extensions` schema** (§5).
 
 **Phase 2**
 - [ ] **2. Line splitting moves into the seed script** (§10, step 1, which says to do it in QGIS). Splitting at shared vertices gives the same graph, can be re-run after every edit, and doesn't connect paths that only cross on a bridge.

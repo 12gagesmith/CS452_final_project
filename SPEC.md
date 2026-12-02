@@ -82,7 +82,7 @@ Searching and routing don't need a login. Only saving does.
 | Login (browser) | `@supabase/supabase-js` | Used for login only. |
 | Backend | Node + Express | Serves the React build and `/api`. |
 | Database access | `pg`, raw parameterized SQL | No ORM: PostGIS and pgRouting calls are awkward in ORMs. |
-| Database | Supabase Postgres + PostGIS + pgRouting | `create extension pgrouting cascade` also installs PostGIS. |
+| Database | Supabase Postgres + PostGIS + pgRouting | Both extensions go in Supabase's `extensions` schema ([§5](#first-migration)). |
 | Auth | Supabase Auth, email magic link | No passwords stored anywhere. |
 | Hosting | Render, one service | Free tier for development; Starter (~$7/mo) for the demo month. |
 | Testing | Vitest + Supertest | Supertest calls Express without starting a server. |
@@ -108,16 +108,17 @@ Searching and routing don't need a login. Only saving does.
 
 ### First migration
 
-All geometry is longitude/latitude, **SRID 4326**, which is what MapLibre uses.
+All geometry is longitude/latitude, **SRID 4326**, which is what MapLibre uses. The migration is `supabase/migrations/20261202224402_init_schema.sql`, which also creates `routable_edges` ([§6](#6-routing)).
 
 ```sql
-create extension if not exists pgrouting cascade;  -- also installs postgis
+create extension if not exists postgis   with schema extensions;
+create extension if not exists pgrouting with schema extensions;
 
 create table buildings (
   building_id  serial primary key,
   code         text not null unique,                 -- 'JKB'
   name         text not null,                        -- 'Jesse Knight Building'
-  footprint    geometry(MultiPolygon, 4326)
+  footprint    extensions.geometry(MultiPolygon, 4326)
 );
 
 create table building_hours (
@@ -132,7 +133,7 @@ create table floors (
   floor_id     serial primary key,
   building_id  int not null references buildings on delete cascade,
   level        smallint not null,
-  plan         geometry(Geometry, 4326),
+  plan         extensions.geometry(Geometry, 4326),
   unique (building_id, level),
   unique (floor_id, building_id)      -- target for the composite FK in rooms
 );
@@ -142,7 +143,7 @@ create table nodes (
   floor_id   int references floors on delete cascade,   -- null = outdoors
   node_type  text not null check (node_type in
                ('junction', 'door', 'entrance', 'stairs', 'elevator', 'outdoor')),
-  geom       geometry(Point, 4326) not null
+  geom       extensions.geometry(Point, 4326) not null
 );
 
 create table edges (
@@ -154,7 +155,7 @@ create table edges (
   edge_type     text not null check (edge_type in
                   ('hallway', 'doorway', 'stairs', 'elevator', 'outdoor')),
   accessible    boolean not null default true,
-  geom          geometry(LineString, 4326),
+  geom          extensions.geometry(LineString, 4326),
   -- vertical stair/elevator edges have no meaningful line to draw
   check (geom is not null or edge_type in ('stairs', 'elevator'))
 );
@@ -220,6 +221,9 @@ create index on itinerary_stops (room_id);
 ```
 
 Notes:
+- **Extensions schema.** PostGIS and pgRouting go in Supabase's `extensions` schema, not `public`. Otherwise PostGIS puts its `spatial_ref_sys` table in `public`, where the Data API exposes it and Supabase's security advisor flags it.
+  - The columns name the type as `extensions.geometry`, so the migration works whatever the session's search path is.
+  - The `postgres` role's search path includes `extensions` on Supabase, so queries from Express can call `ST_*` and `pgr_*` functions without the prefix.
 - **Constraints.** `UNIQUE (building_id, room_number)` allows only one JKB 3106. The composite foreign key on `(floor_id, building_id)` keeps a room's floor and building in agreement.
 - **Saving a plan replaces all its stops.** Delete the old stops and insert the new ones in one transaction, so reordering never runs into the `stop_order` unique constraint.
 - **Indexes.** These foreign keys need no extra index, because a constraint already provides one: `floors (building_id)`, `rooms (building_id)`, `itinerary_stops (itinerary_id)`, `building_hours (building_id)` and `users (auth_id)`. At this size, foreign key indexes matter more for deletes than for lookups: deleting a node has to find every edge that uses it.
@@ -253,22 +257,26 @@ WHERE b.code = $1 AND r.room_number = $2;
 ```sql
 create or replace function routable_edges(avoid_stairs boolean, trip_dow smallint, trip_time time)
 returns table (id int, source int, target int, cost float8, reverse_cost float8)
-language sql stable as $$
+language sql stable
+set search_path = ''
+as $$
   select e.edge_id, e.source, e.target, e.cost, e.reverse_cost
-  from edges e
-  join nodes s on s.node_id = e.source
-  join nodes t on t.node_id = e.target
+  from public.edges e
+  join public.nodes s on s.node_id = e.source
+  join public.nodes t on t.node_id = e.target
   where (e.accessible or not avoid_stairs)
     and not exists (
-      select 1 from floors f
+      select 1 from public.floors f
       where f.floor_id in (s.floor_id, t.floor_id)
         and not exists (
-          select 1 from building_hours h
+          select 1 from public.building_hours h
           where h.building_id = f.building_id
             and h.day_of_week = trip_dow
             and trip_time between h.open_time and h.close_time))
 $$;
 ```
+
+**Fixed search path.** `set search_path = ''` and the `public.` table names stop the function from finding tables through the caller's search path. Supabase's security advisor warns about any function in `public` that doesn't fix its search path.
 
 **Trip day and time** come from the route request (day 0 = Sunday). If the request doesn't include them, Express uses the current time at BYU, `now() AT TIME ZONE 'America/Denver'`. Don't use the server's clock or UTC, which is 6–7 hours ahead of Provo.
 
@@ -342,7 +350,10 @@ Rules:
 The browser is untrusted. Express enforces every access rule ([§3](#3-architecture)), and only Express can reach the database.
 
 **Supabase**
-- **The Data API is blocked.** Supabase exposes tables in the `public` schema through its Data API to anyone with the publishable key. The migration turns on RLS for every table and adds no policies, so that API returns nothing. You can also turn the Data API off in the project settings.
+- **The Data API is blocked.** Supabase exposes tables in the `public` schema through its Data API to anyone with the publishable key, running those requests as the `anon` role. The migration turns on RLS for every table and adds no policies, so that API returns nothing.
+  - Some projects don't give `anon` any privileges on new tables. Then the API returns a `permission denied` error (`42501`) instead of `[]`. Both results are fine, and RLS stays on in case a grant is ever added.
+  - Never grant `anon` or `authenticated` access to these tables, even when an error message suggests it.
+  - You can also turn the Data API off in the project settings.
 - **Express checks ownership itself.** It connects as the `postgres` role, which owns the tables, so RLS doesn't apply to it.
 - **Only the publishable key reaches the browser.** The secret key and database password stay in the server's environment variables.
 
@@ -526,7 +537,7 @@ A domain name is optional and costs about $12/year. Avoid tile providers that ch
 - **Access control (IDOR):**
   - user B requesting user A's plan gets a 404
   - a request with no token gets a 401
-  - the Data API returns nothing
+  - the Data API returns `[]` or a `permission denied` error, never rows
 - **Itineraries:** reordering stops and saving works, and the replace-all-stops transaction rolls back cleanly on error.
 - **Validation and errors:**
   - fewer than 2 stops, more than 10, or the same room twice in a row gets a 400
@@ -552,8 +563,7 @@ A domain name is optional and costs about $12/year. Avoid tile providers that ch
 
 - [ ] **Which 2–4 buildings** to map indoors (JKB is the likely first one).
 - [ ] Confirm the defaults: **Render** for hosting and **magic link** for login.
-- [ ] Check that `pgr_dijkstraVia` works on the Supabase project (otherwise use the per-leg `pgr_dijkstra` fallback).
-- [ ] Ask BYU Physical Facilities about publishing floor plans.
+- [x] Check that `pgr_dijkstraVia` works on the Supabase project (otherwise use the per-leg `pgr_dijkstra` fallback). It works on `campus-dev` (pgRouting 3.4.1, PostGIS 3.3.7): the test route 1 → 2 → 3 returned both legs, so routing uses `pgr_dijkstraVia`.
 - [ ] Find BYU's published building hours for the chosen buildings.
 - [ ] Check any CS 452 requirements (database features, write-up format) that should shape the build.
 - [x] Add `.env`, `node_modules/` and `dist/` to `.gitignore`.
