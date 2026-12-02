@@ -556,5 +556,5 @@ A domain name is optional and costs about $12/year. Avoid tile providers that ch
 - [ ] Ask BYU Physical Facilities about publishing floor plans.
 - [ ] Find BYU's published building hours for the chosen buildings.
 - [ ] Check any CS 452 requirements (database features, write-up format) that should shape the build.
-- [ ] Add `.env`, `node_modules/` and `dist/` to `.gitignore`.
+- [x] Add `.env`, `node_modules/` and `dist/` to `.gitignore`.
 - [ ] Update `campus_map_erd.png` to show `users.auth_id` as `uuid`.

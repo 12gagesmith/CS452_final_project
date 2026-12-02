@@ -25,20 +25,19 @@ Step-by-step instructions for building the app described in [SPEC.md](SPEC.md). 
 
 *About 1 hour.* Start the items that depend on other people first, so the answers are back by the time you need them.
 
-- [ ] **Check the CS 452 requirements** (spec §15). If the course asks for specific database features (views, triggers, transactions) or a write-up format, note them now so they can shape Phases 1 and 3.
-- [ ] **Email BYU Physical Facilities** about publishing floor plans (spec §8). Also ask whether they can share floor-plan PDFs, which would save hours in Phase 2. Don't wait for the reply to keep going.
+- [x] **Check the CS 452 requirements** (spec §15). If the course asks for specific database features (views, triggers, transactions) or a write-up format, note them now so they can shape Phases 1 and 3.
 - [ ] **Pick the buildings.** JKB goes first, in Phase 2. Choose 1–3 more for Phase 7 that are close to JKB, so routes between them use the walkways you'll already have loaded. TMCB and MARB match the spec's examples.
 - [ ] **Look up the building hours** for those buildings and write them to `data/building_hours.csv` with the columns `code,day_of_week,open,close`. Day 0 is Sunday, and a missing row means closed that day.
 - [ ] **Confirm Render and magic link** (spec §15). Phases 5 and 6 assume both.
 - [ ] **Install the tools:** Node 22 LTS or newer, the Supabase CLI (`brew install supabase/tap/supabase`) and QGIS. `psql` is optional, because the Supabase dashboard's SQL Editor works too.
-- [ ] **Create the repo skeleton** (spec §11):
+- [x] **Create the repo skeleton** (spec §11):
   ```bash
   mkdir -p server data
   printf '.DS_Store\n.env\n.env.*\n!.env.example\nnode_modules/\ndist/\n' > .gitignore
   npm create vite@latest client -- --template react
   ```
   Then run the two install commands from spec §11.
-- [ ] **Set up `server/package.json`:** add `"type": "module"` and `"engines": { "node": ">=22" }`, and these scripts:
+- [x] **Set up `server/package.json`:** add `"type": "module"` and `"engines": { "node": ">=22" }`, and these scripts:
   ```json
   "dev": "node --watch --env-file=.env index.js",
   "test": "vitest",
@@ -46,7 +45,7 @@ Step-by-step instructions for building the app described in [SPEC.md](SPEC.md). 
   "check-graph": "node --env-file=.env scripts/check-graph.js"
   ```
   Node reads `.env` itself, so there's no need for `dotenv`. For tests, add a Vitest setup file that calls `process.loadEnvFile()`.
-- [ ] **Write `server/.env.example` and `client/.env.example`** listing the variables from spec §11 with empty values. Commit those, and never the real `.env` files.
+- [x] **Write `server/.env.example` and `client/.env.example`** listing the variables from spec §11 with empty values. Commit those, and never the real `.env` files.
 
 **Done when:** `npm run dev` in `client/` shows the Vite starter page, and `git status` shows no `.env` or `node_modules/`.
 
