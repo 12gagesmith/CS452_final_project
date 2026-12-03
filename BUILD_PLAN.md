@@ -122,11 +122,14 @@ The seed script works out the graph from how features touch, so these drawing ru
 - **Doors go at the room end of a short `doorway` line** that runs from the hallway to the door. For several rooms behind one door, set `room` to a list like `3106,3108`.
 - **`shaft` links floors.** The stair points for one staircase share an ID on every floor, such as `S1`. Elevators work the same way, such as `E1`.
 - **Entrances** are points on the ground floor's indoor lines. The outdoor walkways need a line that ends a step outside each one.
+- **One door per room.** `rooms` points each room at a single door node, so put a room number on only one door, its main one. The seed stops if a room number is on two doors.
+- **Field types:** `level` is a whole number. `building`, `type`, `room` and `shaft` are text, so `B101` and `3106,3108` survive.
+- **Save every layer in EPSG:4326** (WGS 84). The seed stops if coordinates don't look like longitude and latitude near BYU, which catches a layer saved in meters.
 
 ### 2b. Outdoors
 
-- [ ] Run the Overpass query from spec §10, step 1 in [Overpass Turbo](https://overpass-turbo.eu) and choose **Export → GeoJSON**.
-- [ ] In QGIS, save the walkway lines as `data/walkways.geojson`, keeping only `highway`. Save the outlines of your chosen buildings as `data/buildings.geojson`, and add `code` and `name`.
+- [x] Run the Overpass query from spec §10, step 1 in [Overpass Turbo](https://overpass-turbo.eu) and choose **Export → GeoJSON**.
+- [x] In QGIS, save the walkway lines as `data/walkways.geojson`, keeping only `highway`. Save the outlines of your chosen buildings as `data/buildings.geojson`, and add `code` and `name`. *(Done with a script against the Overpass API, from the 2026-12-03 data: 2,658 walkways, and outlines for JKB and TMCB. JFSB isn't one of the plain building outlines the query returns, so find it in Phase 7.)*
 - [ ] Add an OpenStreetMap base layer (**XYZ Tiles → OpenStreetMap**), and check that walkways reach every JKB entrance. Draw short paths where they don't.
 
 ### 2c. Indoors (JKB)
