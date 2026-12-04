@@ -110,7 +110,7 @@ The seed script reads these files, so every feature you draw needs these attribu
 |------|----------|------------|
 | `data/walkways.geojson` | LineString | `highway` (from OSM; `steps` means not accessible) |
 | `data/buildings.geojson` | Polygon | `code`, `name` |
-| `data/indoor_lines.geojson` | LineString | `building`, `level`, `type` = `hallway` or `doorway` |
+| `data/indoor_lines.geojson` | LineString | `building`, `level`, `type` = `hallway`, `doorway` or `steps` |
 | `data/indoor_points.geojson` | Point | `building`, `level`, `type` = `door`, `entrance`, `stairs` or `elevator`; `room` for doors; `shaft` for stairs and elevators |
 | `data/floor_plans.geojson` | Polygon | `building`, `level` |
 | `data/building_hours.csv` | none | `code,day_of_week,open,close` |
@@ -121,7 +121,8 @@ The seed script works out the graph from how features touch, so these drawing ru
 - **Lines connect only at shared vertices.** Snap a doorway's end onto the hallway; topological editing adds the matching vertex to the hallway for you. Lines that cross without a shared vertex stay unconnected. That's correct for a bridge outdoors and a mistake indoors.
 - **Doors go at the room end of a short `doorway` line** that runs from the hallway to the door. For several rooms behind one door, set `room` to a list like `3106,3108`.
 - **`shaft` links floors.** The stair points for one staircase share an ID on every floor, such as `S1`. Elevators work the same way, such as `E1`.
-- **Entrances** are points on the ground floor's indoor lines. The outdoor walkways need a line that ends a step outside each one.
+- **Entrances** are points on the indoor lines of the floor their outside door is on. JKB sits on a slope, so it has them on more than one floor. The outdoor walkways need a line that ends a step outside each one.
+- **Steps within a floor** get their own short line with `type` = `steps`, split from the hallway at the top and bottom step. JKB's wings meet at different heights on floors 2 and 3. A ramp is an ordinary `hallway`.
 - **One door per room.** `rooms` points each room at a single door node, so put a room number on only one door, its main one. The seed stops if a room number is on two doors.
 - **Field types:** `level` is a whole number. `building`, `type`, `room` and `shaft` are text, so `B101` and `3106,3108` survive.
 - **Save every layer in EPSG:4326** (WGS 84). The seed stops if coordinates don't look like longitude and latitude near BYU, which catches a layer saved in meters.
@@ -144,11 +145,11 @@ The seed script works out the graph from how features touch, so these drawing ru
   1. Group lines into *spaces*: outdoors, or one building's floor.
   2. Round coordinates to 7 decimal places (about 1 cm). A vertex's key is its space plus its rounded coordinates.
   3. A vertex becomes a node if it's the end of a line, is shared by 2 or more lines, or has a point on it.
-  4. Split each line at its node vertices. Each piece becomes an edge of type `hallway`, `doorway` or `outdoor`. Outdoor pieces with `highway=steps` get `accessible = false`.
+  4. Split each line at its node vertices. Each piece becomes an edge of type `hallway`, `doorway` or `outdoor`, and an indoor `steps` line becomes a `hallway` edge. Pieces from `highway=steps` or `type=steps` get `accessible = false`.
   5. Points set the type of the node they sit on. Other nodes are `junction` indoors and `outdoor` outdoors. **A point that isn't on a vertex is an error:** print its building, level, type and room, and stop.
   6. For each `shaft`, sort its points by level, and add an edge between each pair of floors that are next to each other: `stairs` (cost 15, `accessible = false`) or `elevator` (cost 30), with no geometry.
   7. Each door point produces one room per room number. Store room numbers in uppercase.
-- [ ] **Unit-test it** with tiny hand-made GeoJSON: two lines forming a T, a door at the end of a doorway, a staircase across two floors, and a point that isn't snapped (which should throw).
+- [ ] **Unit-test it** with tiny hand-made GeoJSON: two lines forming a T, a door at the end of a doorway, a staircase across two floors, steps within a floor, and a point that isn't snapped (which should throw).
 - [ ] **Write `server/scripts/seed.js`.** It loads everything into `DATABASE_URL` in **one transaction**:
   1. Upsert `buildings` by `code`, using `ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(...), 4326))` for the footprint. Upsert `floors` by `(building_id, level)`, with `plan` set to the floor's polygons combined with `ST_Collect`. Replace all `building_hours` rows.
   2. Note the IDs of the existing nodes. Then insert the new nodes and edges, with `cost = ST_Length(geom::geography)` for edges that have a geometry.
@@ -171,7 +172,7 @@ The seed script works out the graph from how features touch, so these drawing ru
   order by nodes desc;
   ```
   One row means the graph is connected. If there are more, print the nodes in the smaller groups with their building and level, find them in QGIS, fix them, and reseed.
-- [ ] Also have it flag entrance connectors longer than about 20 m, which probably attached to the wrong walkway.
+- [ ] Also have it flag entrance connectors longer than about 20 m, which probably attached to the wrong walkway, and entrances that attached to the same walkway point (such as two doors stacked on different floors).
 - [ ] **Try routes by hand** with the spec §6 query in the SQL Editor, using the door node IDs of two JKB rooms on different floors. Run it once with `avoid_stairs = false` and once with `true`.
 
 ### 2f. Update the spec
@@ -437,7 +438,7 @@ This plan adds to or changes the spec in the places below. They're accepted, but
 
 **Phase 2**
 - [ ] **2. Line splitting moves into the seed script** (§10, step 1, which says to do it in QGIS). Splitting at shared vertices gives the same graph, can be re-run after every edit, and doesn't connect paths that only cross on a bridge.
-- [ ] **3. Outdoor steps are `edge_type = 'outdoor'`** with `accessible = false`, so directions don't say "Take the stairs to floor null" (§6).
+- [ ] **3. Steps that don't change floors aren't `stairs` edges.** Outdoor steps are `edge_type = 'outdoor'` and steps within a floor are `'hallway'`, both with `accessible = false`, so directions don't say "Take the stairs to floor null" (§6, §10).
 - [ ] **4. The seed upserts rooms by building and room number,** so saved plans survive a reseed (§10, step 4).
 
 **Phase 3**
