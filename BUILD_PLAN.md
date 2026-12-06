@@ -174,7 +174,7 @@ The seed script works out the graph from how features touch, so these drawing ru
 
 ### 2e. Check the graph
 
-- [ ] **Write `server/scripts/check-graph.js`** (`npm run check-graph`). It runs:
+- [x] **Write `server/scripts/check-graph.js`** (`npm run check-graph`). It runs:
   ```sql
   select component, count(*) as nodes
   from pgr_connectedComponents(
@@ -183,12 +183,12 @@ The seed script works out the graph from how features touch, so these drawing ru
   order by nodes desc;
   ```
   One row means the graph is connected. If there are more, print the nodes in the smaller groups with their building and level, find them in QGIS, fix them, and reseed.
-- [ ] Also have it flag entrance connectors longer than about 20 m, which probably attached to the wrong walkway, and entrances that attached to the same walkway point (such as two doors stacked on different floors).
-- [ ] **Try routes by hand** with the spec §6 query in the SQL Editor, using the door node IDs of two JKB rooms on different floors. Run it once with `avoid_stairs = false` and once with `true`.
+- [x] Also have it flag entrance connectors longer than about 20 m, which probably attached to the wrong walkway, and entrances that attached to the same walkway point (such as two doors stacked on different floors). It also lists rooms that only stairs or steps reach, as a note rather than an error, since that can be true of a real building.
+- [x] **Try routes by hand** with the spec §6 query in the SQL Editor, using the door node IDs of two JKB rooms on different floors. Run it once with `avoid_stairs = false` and once with `true`.
 
 ### 2f. Update the spec
 
-- [ ] **Update SPEC.md** with [changes 2–5](#changes-to-fold-into-the-spec), and tick them there.
+- [x] **Update SPEC.md** with [changes 2–5](#changes-to-fold-into-the-spec), and tick them there.
 
 **Done when:** `check-graph` finds one connected group, and a route between rooms on different floors comes back, using the elevator when stairs are avoided. Commit the data and the scripts.
 
@@ -448,10 +448,10 @@ This plan adds to or changes the spec in the places below. They're accepted, but
 - [x] **1. PostGIS and pgRouting go in the `extensions` schema** (§5).
 
 **Phase 2**
-- [ ] **2. Line splitting moves into the seed script** (§10, step 1, which says to do it in QGIS). Splitting at shared vertices gives the same graph, can be re-run after every edit, and doesn't connect paths that only cross on a bridge.
-- [ ] **3. Steps that don't change floors aren't `stairs` edges.** Outdoor steps are `edge_type = 'outdoor'` and steps within a floor are `'hallway'`, both with `accessible = false`, so directions don't say "Take the stairs to floor null" (§6, §10).
-- [ ] **4. The seed upserts rooms by building and room number,** so saved plans survive a reseed (§10, step 4).
-- [ ] **5. Ramps between floors are a `ramp` node and edge type.** Two `ramp` points with the same `shaft` become an accessible `ramp` edge drawn as a straight line between them, and directions say "Take the ramp to floor 4". A migration adds `'ramp'` to the `node_type` and `edge_type` checks (§5, §6, §10).
+- [x] **2. Line splitting moves into the seed script** (§10, step 1, which says to do it in QGIS). Splitting at shared vertices gives the same graph, can be re-run after every edit, and doesn't connect paths that only cross on a bridge.
+- [x] **3. Steps that don't change floors aren't `stairs` edges.** Outdoor steps are `edge_type = 'outdoor'` and steps within a floor are `'hallway'`, both with `accessible = false`, so directions don't say "Take the stairs to floor null" (§6, §10).
+- [x] **4. The seed upserts rooms by building and room number,** so saved plans survive a reseed (§10, step 4).
+- [x] **5. Ramps between floors are a `ramp` node and edge type.** Two `ramp` points with the same `shaft` become an accessible `ramp` edge drawn as a straight line between them, and directions say "Take the ramp to floor 4". A migration adds `'ramp'` to the `node_type` and `edge_type` checks (§5, §6, §10).
 
 **Phase 3**
 - [ ] **6. Room numbers are stored and looked up in uppercase** (§7).

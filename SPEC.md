@@ -99,8 +99,8 @@ Searching and routing don't need a login. Only saving does.
 | `buildings` | One row per building. `code` (`JKB`) is what users type. `footprint` is the outline drawn on the map. |
 | `building_hours` | Open and close times for each building on each day of the week. No row means closed that day. |
 | `floors` | One row per floor. `level` is the floor number (3 for `JKB 3106`). `plan` is the floor drawing shown when that floor is selected. |
-| `nodes` | Points in the walking graph: hallway junctions, doors, entrances, stairs, elevators, sidewalk junctions. A NULL `floor_id` means outdoors. |
-| `edges` | Walkable segments between nodes, with the column names pgRouting expects. `accessible = false` marks stairs. |
+| `nodes` | Points in the walking graph: hallway junctions, doors, entrances, stairs, elevators, the ends of ramps between floors, sidewalk junctions. A NULL `floor_id` means outdoors. |
+| `edges` | Walkable segments between nodes, with the column names pgRouting expects. `accessible = false` marks stairs and steps. |
 | `rooms` | Links `JKB` + `3106` to a floor and to the room's door node, where routes start and end. |
 | `users` | One row per account, linked to Supabase Auth. No password column. `role` is `user` or `editor`. |
 | `itineraries` | A saved plan owned by one user, with one `avoid_stairs` setting for the whole plan. |
@@ -229,6 +229,22 @@ Notes:
 - **Indexes.** These foreign keys need no extra index, because a constraint already provides one: `floors (building_id)`, `rooms (building_id)`, `itinerary_stops (itinerary_id)`, `building_hours (building_id)` and `users (auth_id)`. At this size, foreign key indexes matter more for deletes than for lookups: deleting a node has to find every edge that uses it.
 - **Change from the ERD image:** `users.auth_id` is `uuid`, not `text`, so it can reference `auth.users(id)`. Deleting an account then deletes that user's plans.
 
+### Second migration: ramps
+
+`supabase/migrations/20261206092432_ramp_type.sql` adds `ramp` to both type lists, for a ramp that joins two floors ([§6](#6-routing)). JKB's floor 3 north wing reaches the elevator without steps only by a ramp up to floor 4. Postgres named the first migration's inline checks `<table>_<column>_check`:
+
+```sql
+alter table nodes drop constraint nodes_node_type_check,
+  add constraint nodes_node_type_check check (node_type in
+    ('junction', 'door', 'entrance', 'stairs', 'elevator', 'ramp', 'outdoor'));
+
+alter table edges drop constraint edges_edge_type_check,
+  add constraint edges_edge_type_check check (edge_type in
+    ('hallway', 'doorway', 'stairs', 'elevator', 'ramp', 'outdoor'));
+```
+
+A ramp edge has a geometry, so the check that only stair and elevator edges may leave `geom` null stays as it is.
+
 ### Room lookup
 
 ```sql
@@ -246,10 +262,10 @@ WHERE b.code = $1 AND r.room_number = $2;
 
 **Graph rules**
 - **Edge `cost` is in meters,** computed at import with `ST_Length(geom::geography)`.
-- **Floor changes have fixed costs:** about 15 m per floor for stairs and about 30 m for an elevator, to allow for waiting. Tune both by testing.
+- **Floor changes have fixed costs:** about 15 m per floor for stairs and about 30 m for an elevator, to allow for waiting. Tune both by testing. A ramp between floors costs its length, like a hallway.
 - **Edges are two-way** (`reverse_cost = cost`). Set `reverse_cost = -1` for a one-way path.
-- **Stairs are `accessible = false`.** This includes outdoor steps, which OpenStreetMap tags `highway=steps`.
-- **Stair and elevator edges link floors.** Each one connects a node on floor N to a node on floor N±1, so no extra table is needed.
+- **Stairs and steps are `accessible = false`.** Only edges that change floors are `stairs` edges. Steps that stay on one level keep the type of where they are: outdoor steps, which OpenStreetMap tags `highway=steps`, are `outdoor` edges, and steps within a floor are `hallway` edges. That way directions never say "Take the stairs to floor null".
+- **Stair, elevator and ramp edges link floors.** Points that share a `shaft` ID (`S1`, `E1`, `R1`) are linked between each pair of floors next to each other in that shaft, so no extra table is needed. Stair and elevator edges have no geometry. A `ramp` edge is accessible and is drawn as a straight line between its two ends.
 - **Every building entrance connects to the outdoor walkways.**
 
 **Edges for a trip.** This function leaves out stairs when asked, along with any edge that touches a floor of a building that is closed at the trip's day and time:
@@ -304,7 +320,7 @@ ORDER BY r.seq;
   - Return each failed leg in `failed_legs` with a reason, and still draw the legs that worked.
 
 **Directions.** Walk through the route's edges in order and add a step:
-- when the edge type becomes `stairs` or `elevator` ("Take the stairs to floor 3")
+- when the edge type becomes `stairs`, `elevator` or `ramp` ("Take the stairs to floor 3", "Take the ramp to floor 4")
 - at an `entrance` node ("Exit JKB", "Enter TMCB")
 - at each stop ("Arrive at TMCB 1170")
 
@@ -428,18 +444,22 @@ This is the biggest time cost in the project. Map only **2–4 buildings** indoo
    );
    out geom;
    ```
-   In QGIS, split lines where they cross so that every junction is the end of a line. Keep the outlines of your chosen buildings for `buildings.footprint`.
+   Keep the outlines of your chosen buildings for `buildings.footprint`. Don't split the walkways in QGIS: the seed script splits lines where they share a vertex (step 4). Two paths that cross without a shared vertex stay apart, which is right for a bridge. The seed also keeps only the largest connected piece of walkways and drops the small islands that touch nothing else (34 in the 2026-12-03 export), since no route can use them.
 2. **Indoors.** For each floor, place a floor-plan image on the map with QGIS's Georeferencer. Images can come from posted evacuation maps, Physical Facilities, or walking the building yourself. Then:
-   - draw hallway centerlines
-   - add points for doors, stairs, elevators and entrances
+   - draw hallway centerlines, and a short doorway line from the hallway to each door
+   - give steps within a floor their own line, typed `steps`
+   - add points for doors, entrances, stairs, elevators and the ends of ramps between floors, each exactly on a line vertex. Stair, elevator and ramp points that link floors share a `shaft` ID.
    - tag each feature with its building code, level, type, and room number (for doors)
    - trace walls and rooms for `floors.plan`
    - set `level` from the building's own numbering (JKB 3106 is on level 3); basements are 0, and lower basements are negative
 3. **Connect.**
    - Join each entrance to its nearest outdoor node with `ORDER BY geom <-> entrance_geom LIMIT 1`, which uses the GiST index.
-   - Add stair and elevator edges between floors.
-4. **Load.** Insert buildings, floors, nodes, edges and rooms with a Node seed script (or `ogr2ogr`). Set `cost` as described in [§6](#6-routing). Enter `building_hours` by hand from BYU's published building hours.
-5. **Check.** Run `pgr_connectedComponents` to find disconnected pieces, such as a hallway that isn't connected to anything. Fix them before testing routes.
+   - Add stair, elevator and ramp edges between floors, by `shaft` ID.
+4. **Load.** `npm run seed` in `server/` loads everything in one transaction:
+   - `server/seed/buildGraph.js` turns the GeoJSON into nodes, edges and rooms. It rounds coordinates to 7 decimal places (about 1 cm) and makes a node of every vertex that ends a line, is shared by two lines in the same space (outdoors, or one floor), or has a point on it. It then splits the lines at those nodes. It has no database access, so it's unit-tested, and it stops with a list of every problem it finds, such as a point that isn't on a vertex or a room on two doors.
+   - `server/scripts/seed.js` upserts buildings and floors, and replaces `building_hours` from `data/building_hours.csv`, entered by hand from BYU's published hours. It inserts the new nodes and edges beside the old ones, setting `cost` as described in [§6](#6-routing).
+   - It **upserts rooms by building and room number**, pointing them at the new door nodes, so each room keeps its `room_id` and saved plans survive a reseed. Then it joins the entrances (step 3) and deletes the old nodes, whose edges go with them. If a saved plan uses a room that's no longer in the data, that delete fails and the whole seed rolls back.
+5. **Check.** `npm run check-graph` runs `pgr_connectedComponents` and lists the nodes in any smaller group, such as a hallway that isn't connected to anything. It also flags entrance connectors longer than 20 m or sharing a walkway point, and lists rooms that only stairs reach. Fix problems before testing routes.
 6. **Keep it reproducible.** Put the schema in Supabase CLI migrations (`supabase/migrations/`) and the seed data in the repo, so the database can be rebuilt from scratch.
 
 ---
@@ -450,8 +470,8 @@ This is the biggest time cost in the project. Map only **2–4 buildings** indoo
 final_project/
   client/      React + Vite app
   server/      Express API (serves client/dist in production)
-  supabase/    migrations + seed data (Supabase CLI)
-  data/        GeoJSON exports from QGIS / Overpass
+  supabase/    migrations (Supabase CLI)
+  data/        map data: GeoJSON exports from QGIS / Overpass, and building_hours.csv
 ```
 
 ```bash
