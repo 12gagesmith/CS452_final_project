@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "node --watch --env-file=.env index.js",
+    "start": "node index.js",
     "test": "vitest",
     "seed": "node --env-file=.env scripts/seed.js",
     "check-graph": "node --env-file=.env scripts/check-graph.js"

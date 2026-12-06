@@ -1,0 +1,85 @@
+// POST /api/route (spec §6–7, BUILD_PLAN.md Phase 3): a walking route through 2–10 rooms.
+// Body { room_ids, avoid_stairs, day_of_week?, time? }. Returns
+// { trip, route: FeatureCollection, legs, steps, failed_legs }, with a 200 even if legs failed.
+import express from 'express';
+import { buildSteps } from '../lib/directions.js';
+import { AppError } from '../lib/errors.js';
+import { failureReason, label, shapeRoute } from '../lib/routing.js';
+import { validateRouteRequest } from '../lib/validate.js';
+
+// Steps 2–3: the stops, plus the trip's day and time. A missing day or time is filled in
+// with now at BYU, never the server's clock or UTC (spec §6). open says whether the
+// stop's building is open then, the first thing to check when a leg fails.
+const STOPS_SQL = `
+  with trip as (
+    select coalesce($2::smallint, extract(dow from t)::smallint) as dow,
+           coalesce($3::time, date_trunc('minute', t)::time)     as time
+    from (select now() at time zone 'America/Denver' as t) as now_in_provo)
+  select r.room_id, r.node_id, r.room_number, b.code as building, f.level,
+         trip.dow as day_of_week, to_char(trip.time, 'HH24:MI') as time,
+         exists (select 1 from building_hours h
+                 where h.building_id = r.building_id and h.day_of_week = trip.dow
+                   and trip.time between h.open_time and h.close_time) as open
+  from rooms r
+  join buildings b using (building_id)
+  join floors f    using (floor_id)
+  cross join trip
+  where r.room_id = any($1::int[])`;
+
+// Step 4: spec §6's routing query. pgRouting's IDs are bigints, which pg returns as strings,
+// so they're cast to int to compare with node_ids. Each row is one node on the path, with
+// the edge from it to the next row's node. An edge's line is reversed when the path walks
+// it backwards, so every line in the route points the way the student walks.
+const ROUTE_SQL = `
+  select r.path_id::int, r.start_vid::int, r.end_vid::int, r.node::int, r.edge::int, r.agg_cost,
+         n.node_type, n.floor_id, f.level, b.code as building, e.edge_type,
+         ST_AsGeoJSON(case when e.source = r.node then e.geom else ST_Reverse(e.geom) end, 7)::json as geometry
+  from pgr_dijkstraVia(
+         format('select * from routable_edges(%L, %L, %L)', $1::boolean, $2::smallint, $3::time),
+         $4::int[]) r
+  join nodes n          on n.node_id = r.node
+  left join floors f    on f.floor_id = n.floor_id
+  left join buildings b on b.building_id = f.building_id
+  left join edges e     on e.edge_id = r.edge
+  order by r.seq`;
+
+// Step 6: does a failed leg route when stairs are allowed? Only asked for failed legs.
+const ROUTES_WITH_STAIRS_SQL = `
+  select exists (
+    select 1 from pgr_dijkstra(
+      format('select * from routable_edges(false, %L, %L)', $1::smallint, $2::time),
+      $3::bigint, $4::bigint)) as found`;
+
+export function routeRouter({ db }) {
+  const router = express.Router();
+
+  router.post('/', async (req, res) => {
+    // 1. Validate.
+    const input = validateRouteRequest(req.body);
+
+    // 2–3. Look up the stops, in the request's order, and the trip's day and time.
+    const { rows: found } = await db.query(STOPS_SQL, [input.roomIds, input.dayOfWeek, input.time]);
+    const byId = new Map(found.map((r) => [r.room_id, r]));
+    const missing = input.roomIds.find((id) => !byId.has(id));
+    if (missing !== undefined) throw new AppError(400, 'ROOM_NOT_FOUND', `No room with ID ${missing}`);
+    const stops = input.roomIds.map((id) => byId.get(id));
+    const trip = { day_of_week: found[0].day_of_week, time: found[0].time, avoid_stairs: input.avoidStairs };
+
+    // 4–5. Route through every stop's door in one call, then shape the result.
+    const { rows } = await db.query(ROUTE_SQL, [trip.avoid_stairs, trip.day_of_week, trip.time, stops.map((s) => s.node_id)]);
+    const { matched, legs, route, failedLegs } = shapeRoute(stops, rows);
+
+    // 6. A reason for each failed leg. Usually there are none, so this costs nothing.
+    const failed_legs = [];
+    for (const leg of failedLegs) {
+      const routesWithStairs = trip.avoid_stairs && leg.from.open && leg.to.open
+        && (await db.query(ROUTES_WITH_STAIRS_SQL, [trip.day_of_week, trip.time, leg.from.node_id, leg.to.node_id])).rows[0].found;
+      failed_legs.push({ leg: leg.leg, from: label(leg.from), to: label(leg.to), ...failureReason(leg, { routesWithStairs }) });
+    }
+
+    // 7. Directions, and the response.
+    res.json({ trip, route, legs, steps: buildSteps(matched), failed_legs });
+  });
+
+  return router;
+}

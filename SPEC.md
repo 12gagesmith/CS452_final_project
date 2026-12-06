@@ -247,13 +247,16 @@ A ramp edge has a geometry, so the check that only stair and elevator edges may 
 
 ### Room lookup
 
+**Room numbers are stored and looked up in uppercase.** The seed uppercases them when it reads the door points, and the API uppercases both parts of what's typed ([§7](#7-api-express)), so `jkb 1001a` finds JKB 1001A. The room's door is where routes to it start and end, and where the map centers when it's found.
+
 ```sql
-SELECT r.room_id, r.node_id, f.level, ST_X(n.geom) AS lng, ST_Y(n.geom) AS lat
+SELECT r.room_id, b.code AS building, r.room_number, f.level,
+       ST_X(n.geom) AS lng, ST_Y(n.geom) AS lat
 FROM rooms r
 JOIN buildings b USING (building_id)
 JOIN floors f    USING (floor_id)
 JOIN nodes n     ON n.node_id = r.node_id
-WHERE b.code = $1 AND r.room_number = $2;
+WHERE b.code = $1 AND r.room_number = $2;   -- both uppercase
 ```
 
 ---
@@ -295,33 +298,50 @@ $$;
 **Fixed search path.** `set search_path = ''` and the `public.` table names stop the function from finding tables through the caller's search path. Supabase's security advisor warns about any function in `public` that doesn't fix its search path.
 
 **Trip day and time** come from the route request (day 0 = Sunday). If the request doesn't include them, Express uses the current time at BYU, `now() AT TIME ZONE 'America/Denver'`. Don't use the server's clock or UTC, which is 6–7 hours ahead of Provo.
+- The query that looks up the stops fills them in, with `coalesce($2::smallint, extract(dow from t)::smallint)` and the same for the time, so it costs no extra round trip.
+- The same query returns whether each stop's building is open then, the first thing to check when a leg fails.
+- The response's `trip` says which day and time were used ([§7](#7-api-express)).
 
 **Multi-stop route.** `pgr_dijkstraVia` routes through the stops' door nodes in a single call:
 
 ```sql
-SELECT r.path_id, r.start_vid, r.end_vid, r.path_seq, r.node, r.edge, r.agg_cost,
-       ST_AsGeoJSON(e.geom) AS geometry, e.edge_type, f.level
+SELECT r.path_id::int, r.start_vid::int, r.end_vid::int, r.node::int, r.edge::int, r.agg_cost,
+       n.node_type, n.floor_id, f.level, b.code AS building, e.edge_type,
+       ST_AsGeoJSON(CASE WHEN e.source = r.node THEN e.geom ELSE ST_Reverse(e.geom) END, 7)::json AS geometry
 FROM pgr_dijkstraVia(
        format('SELECT * FROM routable_edges(%L, %L, %L)',
               $1::boolean, $2::smallint, $3::time),   -- avoid_stairs, day, time
        $4::int[]                -- door node_ids of the stops, in order
      ) r
-LEFT JOIN edges  e ON e.edge_id = r.edge
-LEFT JOIN nodes  n ON n.node_id = r.node
-LEFT JOIN floors f ON f.floor_id = n.floor_id
+JOIN nodes n          ON n.node_id = r.node
+LEFT JOIN floors f    ON f.floor_id = n.floor_id
+LEFT JOIN buildings b ON b.building_id = f.building_id
+LEFT JOIN edges e     ON e.edge_id = r.edge
 ORDER BY r.seq;
 ```
 
 - **User input stays parameterized.** `$1`–`$4` are query parameters, and `format(%L)` quotes them safely inside the edge query's text.
-- **`pgr_dijkstraVia` is marked "proposed" in pgRouting.** Run `SELECT pgr_version();` and try it early. If it doesn't work, call `pgr_dijkstra` once for each pair of consecutive stops.
-- **Failed legs are easy to miss.** By default (`strict := false`), a leg that can't be routed is silently skipped.
-  - With n stops, the result should contain n − 1 `(start_vid, end_vid)` pairs. Any missing pair is a failed leg. With the `pgr_dijkstra` fallback, an empty result means the leg failed.
-  - The usual causes are a closed building on the way or a stop that only stairs can reach.
-  - Return each failed leg in `failed_legs` with a reason, and still draw the legs that worked.
+- **Each row is one node on the path, plus the edge from it to the next row's node.** So an edge's two floors are this row's and the next row's, and the node's building names the entrance in "Enter TMCB".
+- **pgRouting's IDs are `bigint`,** which node-postgres returns as strings. They're cast to `int` so they compare equal to `node_id`s.
+- **Lines point the way the student walks.** An edge walked from target to source has its line reversed.
+- **A 10-stop route takes about 0.15 s** on `campus-dev`, well under the 1 s target.
+- **`pgr_dijkstraVia` is marked "proposed" in pgRouting,** but it works on Supabase's pgRouting 3.4.1. If a later version drops it, call `pgr_dijkstra` once for each pair of consecutive stops.
 
-**Directions.** Walk through the route's edges in order and add a step:
-- when the edge type becomes `stairs`, `elevator` or `ramp` ("Take the stairs to floor 3", "Take the ramp to floor 4")
-- at an `entrance` node ("Exit JKB", "Enter TMCB")
+**Legs.** By default (`strict := false`), `pgr_dijkstraVia` silently skips a leg it can't route, and still returns the legs after it.
+- **Match the legs by their stops.** With n stops, the request expects n − 1 `(start_vid, end_vid)` pairs. Match each pair, in order, to the paths in the result by their start and end nodes, never by `path_id`. A pair with no path is a failed leg.
+- **Two rooms behind one door** (rooms in a suite) share a node. pgRouting skips that pair too, so it's a 0 m leg whose only step is "Arrive at …".
+- **Each leg** that routed is `{ leg, from, to, distance_m, minutes }`. `distance_m` is the path's `agg_cost`, which counts stairs and elevators by their fixed costs, so `minutes` at 80 m a minute comes out about right.
+- **Route features.** One LineString per edge that has a line, with `{ leg, level, edge_type }`. `level` is set only when both ends of the edge are on the same floor, so the map shows the edge with that floor. Outdoor edges, entrance connectors and ramps between floors get `null`, and are drawn whichever floor is showing. Stair and elevator edges have no line.
+
+**Failed legs** still get a 200, and the legs that worked are still drawn. Each one in `failed_legs` gets a reason, checking the cheapest cause first:
+1. `BUILDING_CLOSED`: a stop's building is closed at the trip's time. "JKB is closed at that time."
+2. `STAIRS_ONLY`: `avoid_stairs` is on, and one `pgr_dijkstra` call finds the leg with stairs allowed. "There's no step-free way from JKB 3106 to TMCB 1170." It names both rooms, because finding which one needs the stairs would take another query.
+3. `NO_PATH`: anything else. The way between them goes through a closed building, or there's a gap in the map.
+
+**Directions.** Walk through each leg's path in order. Each step is `{ text, leg, level }`, where `level` is the floor you're on after the step, so the UI can switch floors when a step is clicked. Add a step:
+- at the start ("Start at JKB 3106"), and at the start of a leg after a failed one
+- for a run of `stairs`, `elevator` or `ramp` edges of one type, naming the floor where the run ends ("Take the stairs to floor 1", not "to floor 2", then "to floor 1"; "Take the ramp to floor 4")
+- at an `entrance` node, "Enter TMCB" if the node before it is outdoors, or "Exit JKB" if the node after it is
 - at each stop ("Arrive at TMCB 1170")
 
 ---
@@ -332,9 +352,10 @@ All responses are JSON. Search and routing are public and rate-limited. Itinerar
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
+| GET | `/api/health` | — | Render's health check. Returns `{ ok: true }` without touching the database, since restarting the server wouldn't fix a database outage. |
 | GET | `/api/rooms?q=JKB%203106` | — | Look up one room. Returns `{ room_id, building, room_number, level, lng, lat }`, or 404. |
-| GET | `/api/buildings/:code/floors` | — | One building's floor plans as GeoJSON, each feature tagged with `level`. |
-| POST | `/api/route` | — | Body `{ room_ids: [..], avoid_stairs, day_of_week?, time? }`. Returns `{ route: FeatureCollection, legs: [...], steps: [...], failed_legs: [...] }`. |
+| GET | `/api/buildings/:code/floors` | — | One building's floor plans as a GeoJSON FeatureCollection, one feature per floor with `properties: { building, level }`. A building with no floors mapped yet has no features; an unknown code is a 404. Sent with `Cache-Control: public, max-age=3600`. |
+| POST | `/api/route` | — | Body `{ room_ids: [..], avoid_stairs, day_of_week?, time? }`. Returns `{ trip, route: FeatureCollection, legs: [...], steps: [...], failed_legs: [...] }`. |
 | GET | `/api/itineraries` | ✔ | The user's saved plans. |
 | POST | `/api/itineraries` | ✔ | Create `{ name, avoid_stairs, stops: [{ room_id, arrive_by }] }`. |
 | GET | `/api/itineraries/:id` | ✔ | One plan and its stops. |
@@ -342,14 +363,23 @@ All responses are JSON. Search and routing are public and rate-limited. Itinerar
 | DELETE | `/api/itineraries/:id` | ✔ | Delete a plan. |
 
 Rules:
-- **Room input:** `^\s*([A-Za-z]{2,5})\s*-?\s*([A-Za-z]?\d{1,4}[A-Za-z]?)\s*$` accepts `JKB 3106`, `jkb3106` and `MARB 130`. Uppercase the building code before the lookup.
-- **Stops:** 2–10 rooms per route or plan, and never the same room twice in a row. pgRouting finds no path from a node to itself, so a repeated stop would look like a failed leg.
-- **Trip time:** `day_of_week` is 0–6 and `time` is `HH:MM`. Both are optional ([§6](#6-routing)).
+- **Room input:** `^\s*([A-Za-z]{2,5})\s*-?\s*([A-Za-z]?\d{1,4}[A-Za-z]?)\s*$` accepts `JKB 3106`, `jkb3106` and `MARB 130`.
+  - Uppercase both the building code and the room number before the lookup ([§5](#room-lookup)).
+  - Reject input over 40 characters before trying the pattern. Its back-to-back `\s*` make a long run of spaces slow to reject: 16,000 spaces took 186 ms.
+- **Stops:** 2–10 rooms per route or plan, and never the same room twice in a row. pgRouting finds no path from a node to itself, so a repeated stop would look like a failed leg. Room IDs are whole numbers from 1 to 2³¹ − 1, Postgres's `int`.
+- **Trip time:** `day_of_week` is 0–6 and `time` is `HH:MM`. Both are optional: a missing one is filled in with now in Provo ([§6](#6-routing)).
 - **Ownership:** every itinerary query includes `WHERE user_id = $userId`. A request for someone else's plan gets a **404, not a 403**, so the response doesn't reveal that the plan exists.
-- **Route response:** each feature in `route` carries `leg`, `level` (null outdoors) and `edge_type`, so the map can filter by floor. `failed_legs` lists `{ from, to, reason }`.
+- **Route response** ([§6](#6-routing)):
+  - `trip` is `{ day_of_week, time, avoid_stairs }`, the values the route was planned for. When the server fills in the time, the UI can show which one it used.
+  - Each feature in `route` carries `leg`, `level` and `edge_type`, so the map can filter by floor. `level` is null unless both ends of the edge are on the same floor: outdoors, at an entrance, or on a ramp between floors.
+  - `legs` lists `{ leg, from, to, distance_m, minutes }` for each leg that routed, with rooms named like `"JKB 3106"`.
+  - `steps` lists `{ text, leg, level }`.
+  - `failed_legs` lists `{ leg, from, to, reason, message }`, where `reason` is `BUILDING_CLOSED`, `STAIRS_ONLY` or `NO_PATH`.
+- **Unknown API paths** get a JSON 404 with code `NOT_FOUND`. Without it, they would fall through to the catch-all and get `index.html` with a 200 ([§11](#11-setup-and-deployment)).
 - **Errors** all have the same shape: `{ "error": { "code": "ROOM_NOT_FOUND", "message": "No room JKB 9999" } }`.
   - The status is 400 for bad input, 401 for a missing or invalid token, 404 for not found, and 429 when rate limited.
-  - Anything else is a 500, with no internal details in the message.
+  - The codes so far: `BAD_REQUEST` (including a body that isn't JSON, or is over 20 KB), `BAD_ROOM_FORMAT`, `ROOM_NOT_FOUND` (404 from `/api/rooms`, 400 from `/api/route`), `BUILDING_NOT_FOUND`, `NOT_FOUND` and `RATE_LIMITED`.
+  - Anything else is a 500 with code `INTERNAL` and a generic message. The details are logged on the server, never sent: a database error can name the host, a table or a column.
   - A route with failed legs is still a 200.
 
 **Auth middleware**
@@ -375,9 +405,26 @@ The browser is untrusted. Express enforces every access rule ([§3](#3-architect
 
 **Application**
 - Use parameterized SQL everywhere, with `format(%L)` inside pgRouting's edge query.
-- Validate the room format, stop count and flags.
-- Rate-limit `/api/rooms` and `/api/route` with `express-rate-limit`.
-- Set security headers with `helmet`. Render provides HTTPS.
+- Validate the room format, stop count and flags. JSON bodies are capped at 20 KB; the biggest real one, a 10-stop route, is well under 1 KB.
+- **Rate limits.** Limit `/api/rooms` to 120 requests a minute and `/api/route` to 60, from each IP address, with `express-rate-limit`.
+  - They're generous because many students on campus Wi-Fi can share one address.
+  - Over the limit is a 429 with code `RATE_LIMITED`, and the `RateLimit` headers say when to try again.
+- **`trust proxy` is set to 1.** Render's proxy is the one hop in front of Express. Trusting it makes `req.ip` the student's address from `X-Forwarded-For`; without it, every request has the proxy's address, and everyone shares one rate limit.
+- **Security headers** come from `helmet`. Render provides HTTPS. Helmet's default Content-Security-Policy would block the map in production: MapLibre fetches tiles, fonts and sprites from OpenFreeMap, draws tiles from `blob:` URLs and starts its worker from one, and the page calls Supabase Auth. So the policy adds:
+  ```js
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        // filter: SUPABASE_URL isn't set in the tests, and Helmet rejects an undefined source
+        'connect-src': ["'self'", 'https://tiles.openfreemap.org', process.env.SUPABASE_URL].filter(Boolean),
+        'img-src': ["'self'", 'data:', 'blob:', 'https://tiles.openfreemap.org'],
+        'worker-src': ["'self'", 'blob:'],
+        'child-src': ['blob:'],
+      },
+    },
+  })
+  ```
+  A blank map on the live site usually means a missing directive, and the browser console names it. In development Vite serves the page, so the policy doesn't apply there.
 
 **Privacy:** a saved plan is a student's schedule, showing where they'll be and when. Treat it as sensitive:
 - use random UUIDs
@@ -491,19 +538,27 @@ export default defineConfig({
 });
 ```
 
-**Production serving.** Mount the API first, then the static build, then a catch-all that returns `index.html`. This works on Express 4 and 5.
+**Production serving.** In `server/app.js`, mount the API first, then a JSON 404 for any other `/api` path ([§7](#7-api-express)), then the static build, then a catch-all that returns `index.html`. This works on Express 4 and 5.
+- The last two are added only when the client has been built. In development Vite serves the page and there may be no `client/dist`, so every other request would log a missing file as a 500.
+- ES modules have no `__dirname`; use `import.meta.dirname` instead.
 ```js
-app.use('/api', apiRouter);
-app.use(express.static(path.join(__dirname, '../client/dist')));
-app.use((req, res) => res.sendFile(path.join(__dirname, '../client/dist/index.html')));
+const dist = path.join(import.meta.dirname, '../client/dist');
+app.use('/api', api);
+app.use('/api', apiNotFound);
+if (existsSync(path.join(dist, 'index.html'))) {
+  app.use(express.static(dist));
+  app.use((req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
 ```
+
+**Server layout.** `createApp({ db })` in `app.js` builds the app without starting it, so tests can give it a fake database; `index.js` starts it with the real pool from `db.js`. The routes are in `routes/`. The pure logic is in `lib/`: `parseRoom`, `validate`, `routing` (matching legs and shaping the response) and `directions`. Each has unit tests that need no database, and `test/integration.test.js` runs the API against `campus-dev`, skipping itself when `DATABASE_URL` isn't set.
 
 **Environment variables.** Keep `.env` out of git.
 
 | Where | Variable | Value |
 |-------|----------|-------|
 | server | `DATABASE_URL` | Supabase **Session pooler** connection string. The direct connection is IPv6-only; the pooler also works over IPv4. |
-| server | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Used to check login tokens |
+| server | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Used to check login tokens. `SUPABASE_URL` is also allowed in the CSP's `connect-src` ([§8](#8-security)). |
 | server | `PORT` | `3000` locally; Render sets it in production |
 | client | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | Vite only exposes `VITE_` variables to the browser |
 

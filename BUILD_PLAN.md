@@ -213,14 +213,14 @@ server/
 
 ### App setup
 
-- [ ] **`db.js`:** `new pg.Pool({ connectionString, max: 5, ssl: { ca } })`.
+- [x] **`db.js`:** `new pg.Pool({ connectionString, max: 5, ssl: { ca } })`.
   - Keep `max` small, because the free plan's pooler allows only a few session connections.
   - Supabase requires SSL. Download the CA certificate from the dashboard's database settings and pass it as `ca`. That fixes a "self-signed certificate" error.
   - Don't add `?sslmode=` to the URL; set `ssl` in code instead.
-- [ ] **`lib/errors.js`:** an `AppError(status, code, message)` class, and one error middleware that sends `{ error: { code, message } }`.
+- [x] **`lib/errors.js`:** an `AppError(status, code, message)` class, and one error middleware that sends `{ error: { code, message } }`.
   - Anything that isn't an `AppError` gets logged and returns a 500 with code `INTERNAL` and a generic message.
   - Express 5 passes errors from `async` handlers to this middleware automatically, so routes don't each need `try/catch`.
-- [ ] **`app.js`,** in this order:
+- [x] **`app.js`,** in this order:
   1. `app.set('trust proxy', 1)`. Render sits behind a proxy, and without this, rate limiting sees every user as the same IP address.
   2. `helmet` with the CSP below.
   3. `express.json({ limit: '20kb' })`.
@@ -229,7 +229,7 @@ server/
   6. The `/api` router, followed by a JSON 404 for any other `/api/...` path. Without it, unknown API paths fall through to `index.html`.
   7. The static files and the catch-all (spec §11). In ES modules, use `import.meta.dirname` instead of `__dirname`.
   8. The error middleware, last.
-- [ ] **Helmet's default CSP blocks MapLibre,** but only in production, because Vite serves the page in development. Add these directives:
+- [x] **Helmet's default CSP blocks MapLibre,** but only in production, because Vite serves the page in development. Add these directives:
   ```js
   helmet({
     contentSecurityPolicy: {
@@ -243,17 +243,17 @@ server/
   })
   ```
   A blank map on the live site usually means a missing directive. The browser console names it.
-- [ ] **Rate limits** on `/api/rooms` and `/api/route`, using `express-rate-limit` with a `handler` that sends the standard error shape with code `RATE_LIMITED`. Start generous, such as 120 requests a minute for rooms and 60 for routes, because many students on campus Wi-Fi can share one IP address.
+- [x] **Rate limits** on `/api/rooms` and `/api/route`, using `express-rate-limit` with a `handler` that sends the standard error shape with code `RATE_LIMITED`. Start generous, such as 120 requests a minute for rooms and 60 for routes, because many students on campus Wi-Fi can share one IP address.
 
 ### Endpoints
 
-- [ ] **`GET /api/rooms`:** parse the input with the spec §7 pattern, and uppercase both the building code and the room number.
+- [x] **`GET /api/rooms`:** parse the input with the spec §7 pattern, and uppercase both the building code and the room number.
   - A bad format returns 400 `BAD_ROOM_FORMAT`.
   - An unknown room returns 404 `ROOM_NOT_FOUND`, with the message "No room JKB 9999".
-- [ ] **`GET /api/buildings/:code/floors`:** a FeatureCollection with one feature per floor. Each has `properties: { building, level }` and `geometry: ST_AsGeoJSON(plan)::json`.
+- [x] **`GET /api/buildings/:code/floors`:** a FeatureCollection with one feature per floor. Each has `properties: { building, level }` and `geometry: ST_AsGeoJSON(plan)::json`.
   - An unknown building returns 404 `BUILDING_NOT_FOUND`.
   - Send `Cache-Control: public, max-age=3600`, because floor plans rarely change.
-- [ ] **`POST /api/route`,** in these steps:
+- [x] **`POST /api/route`,** in these steps:
   1. **Validate** (`lib/validate.js`). `room_ids` holds 2–10 integers with no room twice in a row, `avoid_stairs` is a boolean, `day_of_week` is 0–6, and `time` is `HH:MM`. Anything else returns 400 `BAD_REQUEST` with a specific message.
   2. **Look up the stops** in one query (`where room_id = any($1)`), getting each one's door node, building and level, and keep the request's order. A missing room returns 400 `ROOM_NOT_FOUND`.
   3. **Fill in a missing day or time** with the current time in Provo (spec §6):
@@ -279,16 +279,16 @@ server/
 
 ### Tests
 
-- [ ] **Unit tests:** `parseRoom` with the spec §13 inputs, `validate`, `routing.js` and `directions.js`, all with fake rows. These need no database.
-- [ ] **Integration tests** with Supertest against `campus-dev`:
+- [x] **Unit tests:** `parseRoom` with the spec §13 inputs, `validate`, `routing.js` and `directions.js`, all with fake rows. These need no database.
+- [x] **Integration tests** with Supertest against `campus-dev`:
   - room lookups: valid, badly formatted, not found, and `jkb3106`
   - routes: same floor, different floors, and avoid stairs using the elevator
   - `day_of_week: 0`, which lists the closed buildings in `failed_legs` with a 200
   - Monday at `10:00`, which succeeds
   - a late-night time, which doesn't pass through closed buildings
   - the error shape on 400s and 404s
-- [ ] **Check that a 500 leaks nothing:** pass `createApp` a fake `db` whose query throws, and check that the message is generic.
-- [ ] **Try it with curl** (spec §14, step 3):
+- [x] **Check that a 500 leaks nothing:** pass `createApp` a fake `db` whose query throws, and check that the message is generic.
+- [x] **Try it with curl** (spec §14, step 3):
   ```bash
   curl "localhost:3000/api/rooms?q=jkb3106"
   ```
@@ -298,7 +298,7 @@ server/
 
 ### Update the spec
 
-- [ ] **Update SPEC.md** with [changes 6–11](#changes-to-fold-into-the-spec), and tick them there.
+- [x] **Update SPEC.md** with [changes 6–11](#changes-to-fold-into-the-spec), and tick them there.
 
 **Done when:** the tests pass, the curl returns features, legs and steps, and a Sunday route returns a 200 with `failed_legs`. Commit.
 
@@ -454,12 +454,12 @@ This plan adds to or changes the spec in the places below. They're accepted, but
 - [x] **5. Ramps between floors are a `ramp` node and edge type.** Two `ramp` points with the same `shaft` become an accessible `ramp` edge drawn as a straight line between them, and directions say "Take the ramp to floor 4". A migration adds `'ramp'` to the `node_type` and `edge_type` checks (§5, §6, §10).
 
 **Phase 3**
-- [ ] **6. Room numbers are stored and looked up in uppercase** (§7).
-- [ ] **7. Helmet's CSP gets directives** for MapLibre, OpenFreeMap and Supabase (§8).
-- [ ] **8. `trust proxy` is set,** so rate limiting sees real IP addresses behind Render (§8).
-- [ ] **9. A route feature's `level` is null** when its edge changes floors or goes outdoors (§6, §7).
-- [ ] **10. Failed legs have reason codes:** `BUILDING_CLOSED`, `STAIRS_ONLY` and `NO_PATH` (§6).
-- [ ] **11. The API gains `GET /api/health`** and a JSON 404 for unknown `/api` paths (§7).
+- [x] **6. Room numbers are stored and looked up in uppercase** (§7).
+- [x] **7. Helmet's CSP gets directives** for MapLibre, OpenFreeMap and Supabase (§8).
+- [x] **8. `trust proxy` is set,** so rate limiting sees real IP addresses behind Render (§8).
+- [x] **9. A route feature's `level` is null** when its edge changes floors or goes outdoors (§6, §7).
+- [x] **10. Failed legs have reason codes:** `BUILDING_CLOSED`, `STAIRS_ONLY` and `NO_PATH` (§6).
+- [x] **11. The API gains `GET /api/health`** and a JSON 404 for unknown `/api` paths (§7).
 
 **Phase 5**
 - [ ] **12. A plan ID that isn't a UUID returns 404,** the same answer as someone else's plan (§7).
