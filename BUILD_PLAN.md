@@ -111,18 +111,19 @@ The seed script reads these files, so every feature you draw needs these attribu
 | `data/walkways.geojson` | LineString | `highway` (from OSM; `steps` means not accessible) |
 | `data/buildings.geojson` | Polygon | `code`, `name` |
 | `data/indoor_lines.geojson` | LineString | `building`, `level`, `type` = `hallway`, `doorway` or `steps` |
-| `data/indoor_points.geojson` | Point | `building`, `level`, `type` = `door`, `entrance`, `stairs` or `elevator`; `room` for doors; `shaft` for stairs and elevators |
+| `data/indoor_points.geojson` | Point | `building`, `level`, `type` = `door`, `entrance`, `stairs`, `elevator` or `ramp`; `room` for doors; `shaft` for stairs, elevators and ramps |
 | `data/floor_plans.geojson` | Polygon | `building`, `level` |
 | `data/building_hours.csv` | none | `code,day_of_week,open,close` |
 
 The seed script works out the graph from how features touch, so these drawing rules matter:
 
-- **Points sit on line vertices.** In QGIS, turn on snapping (to vertex and segment) and **topological editing**. Every door, entrance, stair and elevator point must sit exactly on a vertex of a line on the same floor.
+- **Points sit on line vertices.** In QGIS, turn on snapping (to vertex and segment) and **topological editing**. Every door, entrance, stair, elevator and ramp point must sit exactly on a vertex of a line on the same floor.
 - **Lines connect only at shared vertices.** Snap a doorway's end onto the hallway; topological editing adds the matching vertex to the hallway for you. Lines that cross without a shared vertex stay unconnected. That's correct for a bridge outdoors and a mistake indoors.
 - **Doors go at the room end of a short `doorway` line** that runs from the hallway to the door. For several rooms behind one door, set `room` to a list like `3106,3108`.
 - **`shaft` links floors.** The stair points for one staircase share an ID on every floor, such as `S1`. Elevators work the same way, such as `E1`.
+- **A ramp between floors** gets a `ramp` point at each end, sharing an ID such as `R1`, each at the end of a short hallway line on its floor. Don't use `stairs` points for it: they make the link not accessible. JKB has one, by 3100A, from floor 3 up to floor 4.
 - **Entrances** are points on the indoor lines of the floor their outside door is on. JKB sits on a slope, so it has them on more than one floor. The outdoor walkways need a line that ends a step outside each one.
-- **Steps within a floor** get their own short line with `type` = `steps`, split from the hallway at the top and bottom step. JKB's wings meet at different heights on floors 2 and 3. A ramp is an ordinary `hallway`.
+- **Steps within a floor** get their own short line with `type` = `steps`, split from the hallway at the top and bottom step. JKB's wings meet at different heights on floors 2 and 3. A ramp within a floor is an ordinary `hallway`.
 - **One door per room.** `rooms` points each room at a single door node, so put a room number on only one door, its main one. The seed stops if a room number is on two doors.
 - **Field types:** `level` is a whole number. `building`, `type`, `room` and `shaft` are text, so `B101` and `3106,3108` survive.
 - **Save every layer in EPSG:4326** (WGS 84). The seed stops if coordinates don't look like longitude and latitude near BYU, which catches a layer saved in meters.
@@ -147,9 +148,19 @@ The seed script works out the graph from how features touch, so these drawing ru
   3. A vertex becomes a node if it's the end of a line, is shared by 2 or more lines, or has a point on it.
   4. Split each line at its node vertices. Each piece becomes an edge of type `hallway`, `doorway` or `outdoor`, and an indoor `steps` line becomes a `hallway` edge. Pieces from `highway=steps` or `type=steps` get `accessible = false`.
   5. Points set the type of the node they sit on. Other nodes are `junction` indoors and `outdoor` outdoors. **A point that isn't on a vertex is an error:** print its building, level, type and room, and stop.
-  6. For each `shaft`, sort its points by level, and add an edge between each pair of floors that are next to each other: `stairs` (cost 15, `accessible = false`) or `elevator` (cost 30), with no geometry.
+  6. For each `shaft`, sort its points by level, and add an edge between each pair of floors that are next to each other: `stairs` (cost 15, `accessible = false`) or `elevator` (cost 30), with no geometry, or `ramp`, whose geometry is a straight line between its two points, so its cost is its length like any other edge. Ramps stay `accessible`. A shaft whose points aren't all the same type is an error.
   7. Each door point produces one room per room number. Store room numbers in uppercase.
-- [ ] **Unit-test it** with tiny hand-made GeoJSON: two lines forming a T, a door at the end of a doorway, a staircase across two floors, steps within a floor, and a point that isn't snapped (which should throw).
+- [ ] **Unit-test it** with tiny hand-made GeoJSON: two lines forming a T, a door at the end of a doorway, a staircase across two floors, a ramp across two floors (accessible, with a geometry), steps within a floor, and a point that isn't snapped (which should throw).
+- [ ] **Add a migration for ramps.** Run `supabase migration new ramp_type`, paste this in, and push it with `supabase db push`:
+  ```sql
+  alter table nodes drop constraint nodes_node_type_check,
+    add constraint nodes_node_type_check check (node_type in
+      ('junction', 'door', 'entrance', 'stairs', 'elevator', 'ramp', 'outdoor'));
+  alter table edges drop constraint edges_edge_type_check,
+    add constraint edges_edge_type_check check (edge_type in
+      ('hallway', 'doorway', 'stairs', 'elevator', 'ramp', 'outdoor'));
+  ```
+  Postgres named the original checks `<table>_<column>_check`. If the push says one doesn't exist, look up its real name with `\d nodes` or `\d edges`.
 - [ ] **Write `server/scripts/seed.js`.** It loads everything into `DATABASE_URL` in **one transaction**:
   1. Upsert `buildings` by `code`, using `ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(...), 4326))` for the footprint. Upsert `floors` by `(building_id, level)`, with `plan` set to the floor's polygons combined with `ST_Collect`. Replace all `building_hours` rows.
   2. Note the IDs of the existing nodes. Then insert the new nodes and edges, with `cost = ST_Length(geom::geography)` for edges that have a geometry.
@@ -177,7 +188,7 @@ The seed script works out the graph from how features touch, so these drawing ru
 
 ### 2f. Update the spec
 
-- [ ] **Update SPEC.md** with [changes 2–4](#changes-to-fold-into-the-spec), and tick them there.
+- [ ] **Update SPEC.md** with [changes 2–5](#changes-to-fold-into-the-spec), and tick them there.
 
 **Done when:** `check-graph` finds one connected group, and a route between rooms on different floors comes back, using the elevator when stairs are avoided. Commit the data and the scripts.
 
@@ -262,7 +273,7 @@ server/
      3. Otherwise, `NO_PATH`: the way between them goes through a closed building, or there's a gap in the map.
   7. **Write the directions** in `lib/directions.js` (spec §6):
      - Start with "Start at JKB 3106."
-     - Merge a run of stair or elevator edges into one step that names the last floor, such as "Take the elevator to floor 4."
+     - Merge a run of stair, elevator or ramp edges of the same type into one step that names the last floor, such as "Take the elevator to floor 4" or "Take the ramp to floor 4."
      - At an entrance, say "Enter" if the previous node was outdoors, and "Exit" if the next one is.
      - Make each step `{ text, leg, level }`, so the UI can switch floors when a step is clicked.
 
@@ -287,7 +298,7 @@ server/
 
 ### Update the spec
 
-- [ ] **Update SPEC.md** with [changes 5–10](#changes-to-fold-into-the-spec), and tick them there.
+- [ ] **Update SPEC.md** with [changes 6–11](#changes-to-fold-into-the-spec), and tick them there.
 
 **Done when:** the tests pass, the curl returns features, legs and steps, and a Sunday route returns a 200 with `failed_legs`. Commit.
 
@@ -373,7 +384,7 @@ client/src/
 
 ### Update the spec
 
-- [ ] **Update SPEC.md** with [change 11](#changes-to-fold-into-the-spec), and tick it there.
+- [ ] **Update SPEC.md** with [change 12](#changes-to-fold-into-the-spec), and tick it there.
 
 **Done when:** flow 5 works end to end with a real emailed link, and the access-control tests pass. Commit.
 
@@ -440,14 +451,15 @@ This plan adds to or changes the spec in the places below. They're accepted, but
 - [ ] **2. Line splitting moves into the seed script** (§10, step 1, which says to do it in QGIS). Splitting at shared vertices gives the same graph, can be re-run after every edit, and doesn't connect paths that only cross on a bridge.
 - [ ] **3. Steps that don't change floors aren't `stairs` edges.** Outdoor steps are `edge_type = 'outdoor'` and steps within a floor are `'hallway'`, both with `accessible = false`, so directions don't say "Take the stairs to floor null" (§6, §10).
 - [ ] **4. The seed upserts rooms by building and room number,** so saved plans survive a reseed (§10, step 4).
+- [ ] **5. Ramps between floors are a `ramp` node and edge type.** Two `ramp` points with the same `shaft` become an accessible `ramp` edge drawn as a straight line between them, and directions say "Take the ramp to floor 4". A migration adds `'ramp'` to the `node_type` and `edge_type` checks (§5, §6, §10).
 
 **Phase 3**
-- [ ] **5. Room numbers are stored and looked up in uppercase** (§7).
-- [ ] **6. Helmet's CSP gets directives** for MapLibre, OpenFreeMap and Supabase (§8).
-- [ ] **7. `trust proxy` is set,** so rate limiting sees real IP addresses behind Render (§8).
-- [ ] **8. A route feature's `level` is null** when its edge changes floors or goes outdoors (§6, §7).
-- [ ] **9. Failed legs have reason codes:** `BUILDING_CLOSED`, `STAIRS_ONLY` and `NO_PATH` (§6).
-- [ ] **10. The API gains `GET /api/health`** and a JSON 404 for unknown `/api` paths (§7).
+- [ ] **6. Room numbers are stored and looked up in uppercase** (§7).
+- [ ] **7. Helmet's CSP gets directives** for MapLibre, OpenFreeMap and Supabase (§8).
+- [ ] **8. `trust proxy` is set,** so rate limiting sees real IP addresses behind Render (§8).
+- [ ] **9. A route feature's `level` is null** when its edge changes floors or goes outdoors (§6, §7).
+- [ ] **10. Failed legs have reason codes:** `BUILDING_CLOSED`, `STAIRS_ONLY` and `NO_PATH` (§6).
+- [ ] **11. The API gains `GET /api/health`** and a JSON 404 for unknown `/api` paths (§7).
 
 **Phase 5**
-- [ ] **11. A plan ID that isn't a UUID returns 404,** the same answer as someone else's plan (§7).
+- [ ] **12. A plan ID that isn't a UUID returns 404,** the same answer as someone else's plan (§7).
