@@ -142,7 +142,7 @@ The seed script works out the graph from how features touch, so these drawing ru
 
 ### 2d. Seed script
 
-- [ ] **Write `server/seed/buildGraph.js`** as pure functions, with no database access, so it's easy to test. It turns the GeoJSON into nodes, edges and rooms:
+- [x] **Write `server/seed/buildGraph.js`** as pure functions, with no database access, so it's easy to test. It turns the GeoJSON into nodes, edges and rooms:
   1. Group lines into *spaces*: outdoors, or one building's floor.
   2. Round coordinates to 7 decimal places (about 1 cm). A vertex's key is its space plus its rounded coordinates.
   3. A vertex becomes a node if it's the end of a line, is shared by 2 or more lines, or has a point on it.
@@ -150,8 +150,8 @@ The seed script works out the graph from how features touch, so these drawing ru
   5. Points set the type of the node they sit on. Other nodes are `junction` indoors and `outdoor` outdoors. **A point that isn't on a vertex is an error:** print its building, level, type and room, and stop.
   6. For each `shaft`, sort its points by level, and add an edge between each pair of floors that are next to each other: `stairs` (cost 15, `accessible = false`) or `elevator` (cost 30), with no geometry, or `ramp`, whose geometry is a straight line between its two points, so its cost is its length like any other edge. Ramps stay `accessible`. A shaft whose points aren't all the same type is an error.
   7. Each door point produces one room per room number. Store room numbers in uppercase.
-- [ ] **Unit-test it** with tiny hand-made GeoJSON: two lines forming a T, a door at the end of a doorway, a staircase across two floors, a ramp across two floors (accessible, with a geometry), steps within a floor, and a point that isn't snapped (which should throw).
-- [ ] **Add a migration for ramps.** Run `supabase migration new ramp_type`, paste this in, and push it with `supabase db push`:
+- [x] **Unit-test it** with tiny hand-made GeoJSON: two lines forming a T, a door at the end of a doorway, a staircase across two floors, a ramp across two floors (accessible, with a geometry), steps within a floor, and a point that isn't snapped (which should throw).
+- [x] **Add a migration for ramps.** Run `supabase migration new ramp_type`, paste this in, and push it with `supabase db push`:
   ```sql
   alter table nodes drop constraint nodes_node_type_check,
     add constraint nodes_node_type_check check (node_type in
@@ -161,7 +161,7 @@ The seed script works out the graph from how features touch, so these drawing ru
       ('hallway', 'doorway', 'stairs', 'elevator', 'ramp', 'outdoor'));
   ```
   Postgres named the original checks `<table>_<column>_check`. If the push says one doesn't exist, look up its real name with `\d nodes` or `\d edges`.
-- [ ] **Write `server/scripts/seed.js`.** It loads everything into `DATABASE_URL` in **one transaction**:
+- [x] **Write `server/scripts/seed.js`.** It loads everything into `DATABASE_URL` in **one transaction**:
   1. Upsert `buildings` by `code`, using `ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(...), 4326))` for the footprint. Upsert `floors` by `(building_id, level)`, with `plan` set to the floor's polygons combined with `ST_Collect`. Replace all `building_hours` rows.
   2. Note the IDs of the existing nodes. Then insert the new nodes and edges, with `cost = ST_Length(geom::geography)` for edges that have a geometry.
   3. Upsert `rooms` by `(building_id, room_number)`, pointing at the new door nodes.
@@ -169,8 +169,8 @@ The seed script works out the graph from how features touch, so these drawing ru
   5. Delete the rooms that are no longer in the data, then the old nodes. Their edges go with them through the cascade.
 
   Upserting keeps `room_id`s the same, so saved plans survive a reseed. If a saved plan uses a room that has been removed from the data, step 5 fails and the whole transaction rolls back, on purpose.
-- [ ] **Insert in bulk, not row by row.** Thousands of single inserts through the pooler take minutes. Send each table as one JSON parameter and use `jsonb_to_recordset($1::jsonb)`. Pass `JSON.stringify(rows)`, because `pg` turns a plain JS array into a Postgres array, not JSON. To know the new node IDs in advance, reserve them with `select nextval('nodes_node_id_seq') from generate_series(1, $1)` and insert them explicitly.
-- [ ] Run `npm run seed` in `server/`.
+- [x] **Insert in bulk, not row by row.** Thousands of single inserts through the pooler take minutes. Send each table as one JSON parameter and use `jsonb_to_recordset($1::jsonb)`. Pass `JSON.stringify(rows)`, because `pg` turns a plain JS array into a Postgres array, not JSON. To know the new node IDs in advance, reserve them with `select nextval('nodes_node_id_seq') from generate_series(1, $1)` and insert them explicitly.
+- [x] Run `npm run seed` in `server/`.
 
 ### 2e. Check the graph
 
