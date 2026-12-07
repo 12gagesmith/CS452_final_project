@@ -51,6 +51,37 @@ This spec is the source of truth for the design. The [README](README.md) has the
 
 Searching and routing don't need a login. Only saving does.
 
+### UI
+
+One page: a panel (search, trip options, stops, directions) beside the map. In `client/src/`, `App.jsx` holds the state, `components/` shows it, and `lib/` holds the pure helpers, which have Vitest tests (`npm test` in `client/`).
+
+- **Layout.** At 768 px and wider, the panel is a 360 px sidebar left of the map. Narrower, the map is on top at 55% of the screen height and the panel scrolls below it. The panel stays first in the page, so keyboard and screen reader users start at the search box.
+- **Colors.** Dark text on white. BYU royal blue `#0062B8` for the route, the markers, the Add button and the pressed floor. Red `#b3261e` for errors.
+- **Adding stops.** One search box always adds a stop. A found room switches the map to its floor, and its building's floor plans load once.
+  - The map flies to the room when it's the first stop or isn't added. Otherwise the new route fits the map, so there's one camera move each time.
+  - The room that's already the last stop isn't added: "JKB 3106 is already the last stop." At 10 stops the box is disabled: "Up to 10 stops. Remove one to add another."
+  - Messages show under the box, in an `aria-live="polite"` region.
+- **Stop list.** Each stop has ▲, ▼ and ✕ buttons, named like "Move stop 2, JKB 1102 up". If a move or removal leaves one room twice in a row, the list warns in the server's words ("Stop 3 is the same room as stop 2. Remove one of them.") and no route is requested. `arrive_by` comes with saved plans in Phase 5.
+- **Routing.** With 2 or more stops, a route is requested whenever the room IDs, avoid-stairs or the trip time change.
+  - While it loads, the old route stays drawn and the panel says "Finding a route…". A newer request cancels the older one, so a slow answer never replaces a newer route.
+  - The map fits a route when it arrives, but only when the stops changed, not for avoid-stairs or a new time.
+  - A failed request clears the route and shows the error with a **Try again** button, which resends it.
+  - When a route arrives, screen readers hear "Route ready: 560 ft, 2 min.", "Route ready, but 1 leg couldn't be routed." or "No route: every leg failed. See the directions." This text is hidden from sight, since the route itself shows.
+- **Floors.** A floor switcher floats in the map's top-right corner: a button for each level in the loaded floor plans, highest at the top, with the shown floor marked `aria-pressed`. The floor stays put when a route arrives.
+  - The route on the shown floor and outdoors (`level` null) is drawn solid. Other floors' parts are drawn faded.
+  - Stop markers carry the list's numbers ("1, 3" for a room visited twice) and are dimmed on other floors.
+- **Directions.** First "Planned for Monday at 9:41 AM, avoiding stairs", from the answer's `trip`, so the server's "now" shows. Then a total, and a heading for each leg with its distance and minutes, over an `<ol>` of its steps.
+  - Distances are in feet, to the nearest 10. They count stairs and elevators by their fixed costs ([§6](#6-routing)), so they're estimates.
+  - The total adds up the legs' figures. With failed legs it says how many it counts ("Total for 2 of 3 legs"). A one-leg route has no total.
+  - A failed leg sits in its place, with the server's message in red.
+  - Clicking a step shows its floor.
+  - Screen readers hear "to" and commas instead of "→" and "·".
+- **Trip options.** "When" reads "Now", then Sunday to Saturday.
+  - Picking a day shows a time box, filled in with the current Provo time (`America/Denver`, whatever the device's time zone).
+  - "Now" leaves `day_of_week` and `time` out of the request. An emptied time box leaves out just `time`, so the server uses the current time.
+  - "Avoid stairs" is a checkbox.
+- **Map credit.** MapLibre's default. On a map up to 640 px wide, the credit shows in full when the map loads, and folds into ⓘ after the first drag.
+
 ---
 
 ## 3. Architecture
@@ -85,7 +116,7 @@ Searching and routing don't need a login. Only saving does.
 | Database | Supabase Postgres + PostGIS + pgRouting | Both extensions go in Supabase's `extensions` schema ([§5](#first-migration)). |
 | Auth | Supabase Auth, email magic link | No passwords stored anywhere. |
 | Hosting | Render, one service | Free tier for development; Starter (~$7/mo) for the demo month. |
-| Testing | Vitest + Supertest | Supertest calls Express without starting a server. |
+| Testing | Vitest + Supertest | Supertest calls Express without starting a server. The client's tests cover its pure helpers in `client/src/lib/`. |
 | Map data tools | QGIS, OpenStreetMap (Overpass), Supabase CLI | Used offline to build and load the walking graph. |
 
 ---
@@ -465,7 +496,14 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 </Map>
 ```
 
-**Keep "© OpenStreetMap contributors" visible.** OpenFreeMap's style already shows it. The walkway and building data also come from OpenStreetMap, and its license (ODbL) requires the credit.
+**Keep the OpenStreetMap credit visible.** OpenFreeMap's style already adds one: "OpenFreeMap © OpenMapTiles Data from OpenStreetMap", with OpenStreetMap linked to its copyright page. The walkway and building data also come from OpenStreetMap, and its license (ODbL) requires the credit.
+
+**Tell MapLibre where its worker is.** MapLibre 6 loads a worker script from next to its own file, but Vite moves that file, so the map stays blank with "Worker failed to load". Import the worker's URL through Vite and pass it on, once, before the map is created:
+```js
+import { setWorkerUrl } from 'maplibre-gl';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+setWorkerUrl(workerUrl);
+```
 
 **Stretch: self-hosted PMTiles on Supabase Storage.** A PMTiles file holds all of an area's map tiles in one file.
 1. Install the `pmtiles` CLI ([docs](https://docs.protomaps.com/pmtiles/cli)). Choose a dated build from maps.protomaps.com/builds. Builds are kept for only about a week, so download one instead of linking to it.

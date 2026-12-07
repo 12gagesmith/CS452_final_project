@@ -1,122 +1,146 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+// The whole app. It holds the state, and the components show it and report changes.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Directions from './components/Directions.jsx';
+import FloorSwitcher from './components/FloorSwitcher.jsx';
+import MapView from './components/MapView.jsx';
+import SearchBox from './components/SearchBox.jsx';
+import StopList from './components/StopList.jsx';
+import TripOptions from './components/TripOptions.jsx';
+import { getFloorPlans, getRoute } from './lib/api.js';
+import { levelsOf, mergeFloorPlans } from './lib/floors.js';
+import { routeSummary } from './lib/directions.js';
+import { boundsOf } from './lib/route.js';
+import { cantAdd, MAX_STOPS, moveStop, removeStop, repeatWarning } from './lib/stops.js';
+import { tripFields } from './lib/trip.js';
+import './App.css';
 
-function App() {
-  const [count, setCount] = useState(0)
+const ROOM_ZOOM = 19;  // close enough to see the rooms of one building
+const FIT = { padding: 48, maxZoom: ROOM_ZOOM };  // room around a route when the map fits it
+
+export default function App() {
+  const [stops, setStops] = useState([]);    // rooms from /api/rooms, each with a unique key
+  const [level, setLevel] = useState(null);  // the floor shown on the map
+  const [plans, setPlans] = useState({});    // floor plans by building code, kept once loaded
+  const requested = useRef(new Set());       // buildings whose plans are loaded or loading
+  const mapRef = useRef(null);
+
+  // The trip options, set in TripOptions. They start as stairs allowed, now in Provo.
+  const [avoidStairs, setAvoidStairs] = useState(false);
+  const [trip, setTrip] = useState(null);    // null for now, or { day_of_week, time }
+
+  // Only the stops' buildings are drawn, so removing a building's last stop hides its plans.
+  const floorPlans = useMemo(() => mergeFloorPlans(plans, stops.map((s) => s.building)), [plans, stops]);
+  const levels = useMemo(() => levelsOf(floorPlans), [floorPlans]);
+
+  // The route request the current state calls for, as a string, or null when there's
+  // nothing to route: fewer than 2 stops, or one room twice in a row (StopList warns).
+  const canRoute = stops.length >= 2 && !repeatWarning(stops);
+  const request = canRoute
+    ? JSON.stringify({ room_ids: stops.map((s) => s.room_id), avoid_stairs: avoidStairs, ...tripFields(trip) })
+    : null;
+
+  // The latest answer, labelled with the request it answers.
+  const [answer, setAnswer] = useState({ request: null, data: null, error: null });
+  const fittedFor = useRef('');  // the room IDs the map was last fitted to
+  const [attempt, setAttempt] = useState(0);  // counts Try again clicks, to resend the same request
+
+  // Ask for a route whenever the request changes (new stops, avoid-stairs or trip time),
+  // or Try again is clicked.
+  useEffect(() => {
+    if (!request) {
+      fittedFor.current = '';  // so the next route fits, even for the same rooms as before
+      return;
+    }
+    const body = JSON.parse(request);
+    // If the request changes again before this answer comes back, the cleanup below
+    // cancels it, so an old route can never replace a newer one.
+    const controller = new AbortController();
+    getRoute(body, controller.signal)
+      .then((data) => {
+        setAnswer({ request, data, error: null });
+        // Fit the map only when the stops changed, not for avoid-stairs or a new time.
+        // `stops` here are the ones this request was made for.
+        const ids = body.room_ids.join();
+        if (fittedFor.current !== ids) {
+          fittedFor.current = ids;
+          const bounds = boundsOf(data.route, stops);
+          if (bounds) mapRef.current?.fitBounds(bounds, FIT);
+        }
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return;  // replaced by a newer request: nothing to show
+        // No data: the old route no longer matches the stops, so it isn't left drawn.
+        setAnswer({ request, data: null, error: err.message });
+      });
+    return () => controller.abort();
+    // `stops` is listed because the fit uses it. It never sends an extra request: every change
+    // to the stops changes their room IDs too, so request changes at the same moment.
+  }, [request, attempt, stops]);
+
+  // Worked out from the answer while rendering, instead of being kept in more state:
+  const routing = request !== null && answer.request !== request;  // waiting for an answer
+  const route = request ? answer.data : null;  // while waiting, the old route stays drawn
+  const routeError = request && answer.request === request ? answer.error : null;
+
+  /** Try again: forget the failed answer, so it reads "Finding a route…", and resend. */
+  function retry() {
+    setAnswer({ request: null, data: null, error: null });
+    setAttempt((n) => n + 1);
+  }
+
+  /** Loads a building's floor plans the first time. Returns an error message, or null. */
+  async function loadFloorPlans(code) {
+    if (requested.current.has(code)) return null;
+    requested.current.add(code);
+    try {
+      const fc = await getFloorPlans(code);
+      setPlans((loaded) => ({ ...loaded, [code]: fc }));
+      return null;
+    } catch {
+      requested.current.delete(code);  // the next room found in this building tries again
+      return `Couldn't load the ${code} floor plans. Try again in a moment.`;
+    }
+  }
+
+  /** SearchBox found a room: show it, and add it as a stop if the rules allow. */
+  async function handleFound(room) {
+    const problem = cantAdd(stops, room);
+    setLevel(room.level);
+    // Fly to a first stop, or to a room that wasn't added. Otherwise the new route will
+    // fit the map to itself (your choice for Phase 4), so one camera move each time.
+    if (problem || stops.length === 0) {
+      mapRef.current?.flyTo({ center: [room.lng, room.lat], zoom: ROOM_ZOOM });
+    }
+    if (!problem) setStops([...stops, { ...room, key: crypto.randomUUID() }]);
+    const planError = await loadFloorPlans(room.building);
+    return { added: !problem, message: problem ?? planError };
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+    <div className="app">
+      <main className="panel">
+        <h1>Campus Room Router</h1>
+        <SearchBox onFound={handleFound} full={stops.length >= MAX_STOPS} />
+        <TripOptions trip={trip} onTrip={setTrip} avoidStairs={avoidStairs} onAvoidStairs={setAvoidStairs} />
+        <StopList
+          stops={stops}
+          onMove={(i, delta) => setStops(moveStop(stops, i, delta))}
+          onRemove={(i) => setStops(removeStop(stops, i))}
+        />
+        {/* Always in the page, so screen readers hear when a route is loading, ready or failed.
+            "Route ready" is for screen readers only: everyone else sees the route appear. */}
+        <p className={routeError ? 'route-status warning' : 'route-status'} aria-live="polite">
+          {routing ? 'Finding a route…' : routeError}
+          {!routing && route && <span className="visually-hidden">{routeSummary(route)}</span>}
+        </p>
+        {/* Outside the live region, so screen readers announce the message, not the button. */}
+        {routeError && <button type="button" className="retry" onClick={retry}>Try again</button>}
+        {route && <Directions answer={route} onStep={setLevel} />}
+      </main>
+      <div className="map">
+        <MapView ref={mapRef} floorPlans={floorPlans} level={level} route={route?.route ?? null} stops={stops} />
+        <FloorSwitcher levels={levels} level={level} onChange={setLevel} />
+      </div>
+    </div>
+  );
 }
-
-export default App

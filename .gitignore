@@ -7,3 +7,6 @@ dist/
 
 # Floor-plan images and their georeferenced copies
 data/floor_images/
+
+# This app's local settings, such as the commands that start the dev servers
+.claude/

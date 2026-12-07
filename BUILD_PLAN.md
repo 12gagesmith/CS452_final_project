@@ -323,21 +323,25 @@ client/src/
     Directions.jsx       an <ol> of steps
 ```
 
-- [ ] **Add the Vite proxy** (spec §11). Run `npm run dev` in both `server/` and `client/`.
-- [ ] **`MapView`:** start from the spec §9 snippet. Check that "© OpenStreetMap contributors" shows.
-- [ ] **`SearchBox`:** one box that always adds a stop. With one stop, the app shows that room; with two or more, it routes.
+*As built:* the pure logic went into more `lib/` files, each with Vitest tests: `stops.js` (adding, moving and removing stops, markers), `floors.js`, `route.js` (splitting by floor, bounds), `directions.js` and `trip.js`. Spec §2 ("UI") describes how it behaves.
+
+- [x] **Add the Vite proxy** (spec §11). Run `npm run dev` in both `server/` and `client/`.
+- [x] **`MapView`:** start from the spec §9 snippet. Check that the OpenStreetMap credit shows.
+- [x] **`SearchBox`:** one box that always adds a stop. With one stop, the app shows that room; with two or more, it routes.
   - On success, fly to the room, switch to its level, add it to the stops, and fetch its building's floor plans.
   - On error, show the message under the box, in an `aria-live="polite"` region.
-- [ ] **Floor plans:** cache them by building code, and merge every stop's building into one FeatureCollection. Draw a light `fill` layer and a `line` layer, both filtered to the current level.
-- [ ] **Route:** whenever there are 2 or more stops, and whenever the stops, avoid-stairs or trip time change, POST `/api/route`.
+- [x] **Floor plans:** cache them by building code, and merge every stop's building into one FeatureCollection. Draw a light `fill` layer and a `line` layer, both filtered to the current level.
+- [x] **Route:** whenever there are 2 or more stops, and whenever the stops, avoid-stairs or trip time change, POST `/api/route`.
   - Draw the features whose `level` is the current level or null. The simplest way is to filter `route.features` in JS with `useMemo`.
   - Optionally, draw the other floors' parts faded in a second layer.
   - Fit the map to a new route's bounds once, when it arrives.
-- [ ] **Stop markers:** numbered `<Marker>`s at each room's door, dimmed when they're on another floor.
-- [ ] **`FloorSwitcher`:** a button for each level in the floor-plan data, with the highest at the top and the current one marked with `aria-pressed`.
-- [ ] **`Directions`:** steps grouped by leg, with each leg's distance and minutes. Clicking a step switches to its level. Show failed legs in the list as warnings with their reason.
-- [ ] **`TripOptions`:** an avoid-stairs checkbox, a day `<select>` and an `<input type="time">`. Until the user changes them, they read "Now" and the request leaves both fields out.
-- [ ] **Layout:** on desktop, a sidebar about 360 px wide next to the map. Below 768 px, the map on top at about 55% of the screen height, with the panel scrolling below it. Check it at 375 px in the browser's device toolbar.
+- [x] **Stop markers:** numbered `<Marker>`s at each room's door, dimmed when they're on another floor.
+- [x] **`FloorSwitcher`:** a button for each level in the floor-plan data, with the highest at the top and the current one marked with `aria-pressed`.
+- [x] **`Directions`:** steps grouped by leg, with each leg's distance and minutes. Clicking a step switches to its level. Show failed legs in the list as warnings with their reason.
+- [x] **`TripOptions`:** an avoid-stairs checkbox, a day `<select>` and an `<input type="time">`. Until the user changes them, they read "Now" and the request leaves both fields out.
+- [x] **Layout:** on desktop, a sidebar about 360 px wide next to the map. Below 768 px, the map on top at about 55% of the screen height, with the panel scrolling below it. Check it at 375 px in the browser's device toolbar.
+- [x] **Flows 1–4 in spec §2** work in the browser. Flow 2 used three JKB rooms, since TMCB and MARB come in Phase 7.
+- [ ] **VoiceOver** (Cmd+F5): it reads the directions in order, a leg heading as "JKB 3106 to JKB 1102, 310 ft, 1 min", and "Route ready…" when a route arrives.
 
 **Done when:** flows 1–4 in spec §2 work in the browser, the layout works at 375 px, and VoiceOver (Cmd+F5) reads the directions in order. Commit.
 
