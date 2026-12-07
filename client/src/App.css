@@ -42,12 +42,14 @@
   font-weight: 600;
 }
 
-.search-row {
+.search-row,
+.form-row {
   display: flex;
   gap: 8px;
 }
 
-.search-row input {
+.search-row input,
+.form-row input {
   flex: 1;
   min-width: 0;
   padding: 8px;
@@ -55,6 +57,9 @@
 }
 
 .search-row input:focus-visible,
+.form-row input:focus-visible,
+.save-plan input:focus-visible,
+.stop-time input:focus-visible,
 .trip-options select:focus-visible,
 .trip-options input:focus-visible {
   outline: 2px solid #0062b8;
@@ -62,7 +67,9 @@
 }
 
 /* The main action: royal blue. */
-.search-row button {
+.search-row button,
+.form-row button,
+.primary {
   padding: 8px 16px;
   border: 0;
   border-radius: 4px;
@@ -73,12 +80,20 @@
   cursor: pointer;
 }
 
-.search-row button:disabled {
+.search-row button:disabled,
+.form-row button:disabled,
+.primary:disabled,
+.secondary:disabled {
   background: #9aa5ae;
   cursor: default;
 }
 
-.search-row button:focus-visible {
+.search-row button:focus-visible,
+.form-row button:focus-visible,
+.primary:focus-visible,
+.secondary:focus-visible,
+.danger:focus-visible,
+.link-button:focus-visible {
   outline: 2px solid #0062b8;
   outline-offset: 2px;
 }
@@ -143,7 +158,7 @@
   font-weight: 600;
 }
 
-.stop-list li {
+.stop-row {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -154,13 +169,27 @@
   flex: 1;
 }
 
-.stop-list button {
+.stop-row button {
   min-width: 32px;
   min-height: 32px;
 }
 
 .warning {
   color: #b3261e;
+}
+
+/* A stop's "Arrive by" time, on the line under its name, lined up with the name. */
+.stop-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px calc(1.5em + 4px);
+  color: #5b6770;
+}
+
+.stop-time input {
+  padding: 4px;
+  font: inherit;
 }
 
 .route-status {
@@ -170,6 +199,129 @@
 .retry {
   padding: 6px 12px;
   font: inherit;
+}
+
+/* Saved plans: sign-in, the account line and the list of plans. */
+.saved-plans {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #d9dde1;
+}
+
+.saved-plans label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+/* A second-level action: outlined in blue, so it doesn't compete with Add. */
+.secondary {
+  padding: 8px 12px;
+  border: 1px solid #0062b8;
+  border-radius: 4px;
+  background: #fff;
+  color: #0062b8;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* A button that reads like a link, for small actions inside a sentence. */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #0062b8;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.hint {
+  margin: 4px 0 0;
+  color: #5b6770;
+}
+
+/* Messages. Keeps its height when empty, so nothing jumps when one appears. */
+.status {
+  min-height: 1.4em;
+  margin: 4px 0;
+}
+
+.account {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;  /* long email addresses wrap instead of widening the panel */
+}
+
+.plan-list {
+  margin: 0;
+  padding-left: 1.25em;
+}
+
+/* "Your sign-in has expired": no space when empty, but still in the page for screen readers. */
+.notice:empty {
+  margin: 0;
+}
+
+.saved-plans h3 {
+  margin: 16px 0 4px;
+  font-size: 0.95rem;
+}
+
+.save-plan input {
+  width: 100%;
+  padding: 8px;
+  font: inherit;
+}
+
+.save-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.plan-list li {
+  margin-bottom: 8px;
+}
+
+.plan-name {
+  font-weight: 600;
+}
+
+.plan-actions {
+  display: flex;
+  gap: 16px;
+  margin-top: 2px;
+}
+
+/* The question a row asks before opening over unsaved stops, or deleting. */
+.ask p {
+  margin: 4px 0;
+}
+
+.ask button + button {
+  margin-left: 8px;
+}
+
+/* Deleting: red, the error color, so it stands apart from everything else. */
+.danger {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 4px;
+  background: #b3261e;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.danger-link {
+  color: #b3261e;
+}
+
+.link-button:disabled {
+  color: #9aa5ae;
+  cursor: default;
 }
 
 /* Stop markers on the map: numbered circles in the route's blue. A room visited twice

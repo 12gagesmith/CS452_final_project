@@ -1,5 +1,13 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { api, ApiError } from './api.js';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api, ApiError, deletePlan, findRoom, listPlans } from './api.js';
+
+// A stand-in for the Supabase client, so these tests never load the real one or go online.
+// getSession says who is signed in; signOut records that the API signed someone out.
+const auth = vi.hoisted(() => ({ getSession: vi.fn(), signOut: vi.fn() }));
+vi.mock('./supabase.js', () => ({ supabase: { auth } }));
+const signedIn = () => auth.getSession.mockResolvedValue({ data: { session: { access_token: 'token-123' } } });
+const signedOut = () => auth.getSession.mockResolvedValue({ data: { session: null } });
+beforeEach(() => vi.clearAllMocks());
 
 // Each test swaps in a fake fetch that returns a canned response.
 const reply = (status, body) => vi.fn(async () => new Response(
@@ -44,5 +52,53 @@ describe('api', () => {
   test('passes a cancel through unchanged, so callers can ignore it', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('aborted', 'AbortError'); }));
     await expect(api('/route')).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('saved-plan calls', () => {
+  test('carry the login token', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', reply(200, []));
+    await expect(listPlans()).resolves.toEqual([]);
+    const [url, options] = fetch.mock.calls[0];
+    expect(url).toBe('/api/itineraries');
+    expect(options.headers.authorization).toBe('Bearer token-123');
+  });
+
+  test('room searches and routes don\'t, even when signed in', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', reply(200, {}));
+    await findRoom('JKB 3106');
+    await api('/route', { method: 'POST', body: {} });
+    for (const [, options] of fetch.mock.calls) expect(options.headers.authorization).toBeUndefined();
+    expect(auth.getSession).not.toHaveBeenCalled();
+  });
+
+  test('throw a 401 without calling the server when nobody is signed in', async () => {
+    signedOut();
+    vi.stubGlobal('fetch', reply(200, []));
+    await expect(listPlans()).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('sign out on this device when the server answers 401, and pass on its message', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', reply(401, { error: { code: 'UNAUTHORIZED', message: 'Your sign-in has expired. Sign in again.' } }));
+    await expect(listPlans()).rejects.toMatchObject({ status: 401, message: 'Your sign-in has expired. Sign in again.' });
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
+  test('don\'t sign out for other errors', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', reply(404, { error: { code: 'ITINERARY_NOT_FOUND', message: 'No saved plan with that ID.' } }));
+    await expect(listPlans()).rejects.toMatchObject({ status: 404 });
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  test('treat a delete\'s empty 204 as success', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })));
+    await expect(deletePlan('9b1c')).resolves.toBeNull();
+    expect(fetch).toHaveBeenCalledWith('/api/itineraries/9b1c', expect.objectContaining({ method: 'DELETE' }));
   });
 });

@@ -2,6 +2,7 @@
 // Pure functions that return new lists, so React sees each change, and tests need no browser.
 // A stop is a room from GET /api/rooms, plus a `key` that tells two visits to one room apart.
 
+export const MIN_STOPS = 2;   // fewer is nothing to route or save
 export const MAX_STOPS = 10;
 export const FULL_MESSAGE = `Up to ${MAX_STOPS} stops. Remove one to add another.`;
 

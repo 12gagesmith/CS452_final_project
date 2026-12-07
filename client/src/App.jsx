@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Directions from './components/Directions.jsx';
 import FloorSwitcher from './components/FloorSwitcher.jsx';
 import MapView from './components/MapView.jsx';
+import SavedPlans from './components/SavedPlans.jsx';
 import SearchBox from './components/SearchBox.jsx';
 import StopList from './components/StopList.jsx';
 import TripOptions from './components/TripOptions.jsx';
@@ -10,8 +11,10 @@ import { getFloorPlans, getRoute } from './lib/api.js';
 import { levelsOf, mergeFloorPlans } from './lib/floors.js';
 import { routeSummary } from './lib/directions.js';
 import { boundsOf } from './lib/route.js';
+import { useAuth } from './lib/auth.js';
+import { fromPlan, tripForPlan } from './lib/plans.js';
 import { cantAdd, MAX_STOPS, moveStop, removeStop, repeatWarning } from './lib/stops.js';
-import { tripFields } from './lib/trip.js';
+import { provoNow, tripFields } from './lib/trip.js';
 import './App.css';
 
 const ROOM_ZOOM = 19;  // close enough to see the rooms of one building
@@ -19,6 +22,10 @@ const FIT = { padding: 48, maxZoom: ROOM_ZOOM };  // room around a route when th
 
 export default function App() {
   const [stops, setStops] = useState([]);    // rooms from /api/rooms, each with a unique key
+  // Class times by stop key, { "3f2a…": "09:00" }, for saved plans. Kept apart from the stops,
+  // so typing a time doesn't change the stops and re-send the route request.
+  const [arriveBy, setArriveBy] = useState({});
+  const { user } = useAuth();
   const [level, setLevel] = useState(null);  // the floor shown on the map
   const [plans, setPlans] = useState({});    // floor plans by building code, kept once loaded
   const requested = useRef(new Set());       // buildings whose plans are loaded or loading
@@ -116,6 +123,24 @@ export default function App() {
     return { added: !problem, message: problem ?? planError };
   }
 
+  /**
+   * SavedPlans opened a plan: show its stops, avoid-stairs setting and trip time (spec §2,
+   * flow 5). The new route fits the map when it arrives, as for any new stops.
+   * @returns an error message, or null
+   */
+  async function openPlan(plan) {
+    const opened = fromPlan(plan);
+    setStops(opened.stops);
+    setArriveBy(opened.arriveBy);
+    setAvoidStairs(plan.avoid_stairs);
+    setTrip(tripForPlan(plan, provoNow()));
+    setLevel(opened.stops[0].level);
+    // Each building's floor plans, the first time it comes up.
+    const buildings = [...new Set(opened.stops.map((s) => s.building))];
+    const errors = await Promise.all(buildings.map(loadFloorPlans));
+    return errors.find(Boolean) ?? null;
+  }
+
   return (
     <div className="app">
       <main className="panel">
@@ -126,7 +151,11 @@ export default function App() {
           stops={stops}
           onMove={(i, delta) => setStops(moveStop(stops, i, delta))}
           onRemove={(i) => setStops(removeStop(stops, i))}
+          showTimes={Boolean(user)}
+          arriveBy={arriveBy}
+          onArriveBy={(key, time) => setArriveBy({ ...arriveBy, [key]: time })}
         />
+        <SavedPlans stops={stops} arriveBy={arriveBy} avoidStairs={avoidStairs} onOpen={openPlan} />
         {/* Always in the page, so screen readers hear when a route is loading, ready or failed.
             "Route ready" is for screen readers only: everyone else sees the route appear. */}
         <p className={routeError ? 'route-status warning' : 'route-status'} aria-live="polite">

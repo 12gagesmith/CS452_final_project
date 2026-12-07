@@ -341,7 +341,7 @@ client/src/
 - [x] **`TripOptions`:** an avoid-stairs checkbox, a day `<select>` and an `<input type="time">`. Until the user changes them, they read "Now" and the request leaves both fields out.
 - [x] **Layout:** on desktop, a sidebar about 360 px wide next to the map. Below 768 px, the map on top at about 55% of the screen height, with the panel scrolling below it. Check it at 375 px in the browser's device toolbar.
 - [x] **Flows 1–4 in spec §2** work in the browser. Flow 2 used three JKB rooms, since TMCB and MARB come in Phase 7.
-- [ ] **VoiceOver** (Cmd+F5): it reads the directions in order, a leg heading as "JKB 3106 to JKB 1102, 310 ft, 1 min", and "Route ready…" when a route arrives.
+- [x] **VoiceOver** (Cmd+F5): it reads the directions in order, a leg heading as "JKB 3106 to JKB 1102, 310 ft, 1 min", and "Route ready…" when a route arrives.
 
 **Done when:** flows 1–4 in spec §2 work in the browser, the layout works at 375 px, and VoiceOver (Cmd+F5) reads the directions in order. Commit.
 
@@ -353,32 +353,35 @@ client/src/
 
 ### Server
 
-- [ ] **`middleware/auth.js`,** following the 5 steps in spec §7:
+- [x] **`middleware/auth.js`,** following the 5 steps in spec §7:
   - Make the server-side Supabase client with `auth: { persistSession: false, autoRefreshToken: false }`.
   - On first login, run `insert into users (auth_id, email) values ($1, $2) on conflict (auth_id) do nothing`, then select the row. That's safe if two requests arrive at once.
   - Pass the token check into `createApp` as `verifyToken`, so tests can swap in a fake one.
-- [ ] **Itinerary routes.** Every query includes `and user_id = $userId`.
+- [x] **Itinerary routes.** Every query includes `and user_id = $userId`.
   - **List:** ID, name, `avoid_stairs`, `updated_at` and the number of stops.
   - **Get one:** the plan and its stops, joined to the room data so each stop has the same shape as `/api/rooms`, plus `arrive_by`.
   - **Create and replace:** check that the name is 1–100 characters, the stops follow the same rules as routes, and each `arrive_by` is `HH:MM` or null.
   - **Replace (PUT)** runs on one client from the pool: `begin`, update the itinerary where both the ID and the user match (no rows means `rollback` and 404), delete its stops, insert the new ones numbered 1 to n, `commit`, and release the client in `finally`.
   - **Delete** returns 204, or 404.
   - **An `:id` that isn't a UUID returns 404**, the same answer as someone else's plan. Otherwise Postgres rejects it and it becomes a 500.
-- [ ] **Privacy** (spec §8): don't log request bodies, or routes together with user IDs.
+- [x] **Privacy** (spec §8): don't log request bodies, or routes together with user IDs.
 
 ### Client
 
-- [ ] **`lib/supabase.js`** creates the client from the `VITE_` variables. An `AuthContext` calls `getSession()` on load, listens with `onAuthStateChange`, and provides `user`, `session`, `signIn(email)` and `signOut()`.
-- [ ] **Sign-in form:** an email box that calls `supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } })`, then says "Check your email."
-- [ ] **In the Supabase dashboard,** go to **Authentication → URL Configuration** and add `http://localhost:5173` (spec §11).
-- [ ] **`lib/api.js`** gets the current session just before each call and adds `Authorization: Bearer <access_token>`. On a 401, sign out and ask the user to sign in again.
-- [ ] **Plans panel,** shown only when signed in: list, open, save, "Save as new" and delete (with a confirmation). Save asks for a name, then POSTs a new plan or PUTs the one that's open.
-- [ ] **Opening a plan** sets the day and time as described in spec §2, flow 5.
+- [x] **`lib/supabase.js`** creates the client from the `VITE_` variables. An `AuthContext` calls `getSession()` on load, listens with `onAuthStateChange`, and provides `user`, `session`, `signIn(email)` and `signOut()`.
+- [x] **Sign-in form:** an email box that calls `supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } })`, then says "Check your email."
+- [x] **In the Supabase dashboard,** go to **Authentication → URL Configuration** and add `http://localhost:5173` (spec §11).
+- [x] **`lib/api.js`** gets the current session just before each call and adds `Authorization: Bearer <access_token>`. On a 401, sign out and ask the user to sign in again.
+- [x] **Plans panel,** shown only when signed in: list, open, save, "Save as new" and delete (with a confirmation). Save asks for a name, then POSTs a new plan or PUTs the one that's open.
+- [x] **Opening a plan** sets the day and time as described in spec §2, flow 5.
+
+*As built:* only the saved-plan calls carry the token, so routes stay anonymous (spec §8). The "Saved plans" section sits between the stops and the directions; signed in, each stop gets an optional "Arrive by" time, kept apart from the stops so typing one doesn't re-send the route. Opening a plan over unsaved stops asks first, and so does deleting. The pure logic is in `lib/plans.js` and `lib/auth.js`, with Vitest tests; the panel is `components/SavedPlans.jsx`, `MyPlans.jsx` and `SignIn.jsx`.
 
 ### Tests
 
-- [ ] **Create two test users** in the dashboard (**Authentication → Users → Add user**, with auto-confirm). In tests, the fake `verifyToken` maps `token-a` and `token-b` to their auth IDs. They have to be real users, because `users.auth_id` references `auth.users`.
-- [ ] **Write the spec §13 access-control and itinerary tests:**
+- [x] **Create two test users** in the dashboard (**Authentication → Users → Add user**, with auto-confirm). In tests, the fake `verifyToken` maps `token-a` and `token-b` to their auth IDs. They have to be real users, because `users.auth_id` references `auth.users`.
+  - *As built:* the users are `plan-test-a@example.com` and `plan-test-b@example.com`, and `test/itineraries.test.js` looks up their auth IDs by email. Before and after each run it deletes their `users` rows, which takes their plans with them, so every run also tests the first login.
+- [x] **Write the spec §13 access-control and itinerary tests:**
   - user B gets a 404 for user A's plan
   - a request with no token gets a 401
   - reordering and saving works
@@ -388,7 +391,7 @@ client/src/
 
 ### Update the spec
 
-- [ ] **Update SPEC.md** with [change 12](#changes-to-fold-into-the-spec), and tick it there.
+- [x] **Update SPEC.md** with [change 12](#changes-to-fold-into-the-spec), and tick it there.
 
 **Done when:** flow 5 works end to end with a real emailed link, and the access-control tests pass. Commit.
 
@@ -466,4 +469,4 @@ This plan adds to or changes the spec in the places below. They're accepted, but
 - [x] **11. The API gains `GET /api/health`** and a JSON 404 for unknown `/api` paths (§7).
 
 **Phase 5**
-- [ ] **12. A plan ID that isn't a UUID returns 404,** the same answer as someone else's plan (§7).
+- [x] **12. A plan ID that isn't a UUID returns 404,** the same answer as someone else's plan (§7).

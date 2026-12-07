@@ -1,6 +1,10 @@
 // Talks to the Express API (spec §7). Requests and responses are JSON. Every failure
 // throws an ApiError carrying the server's { code, message }, so a component can show
-// error.message to the student as it is. Phase 5 adds the login token here.
+// error.message to the student as it is.
+//
+// Saved-plan calls carry the login token. Room searches and routes don't, so the server never
+// has a way to tie someone's routes to their account (spec §8, privacy).
+import { supabase } from './supabase.js';
 
 export class ApiError extends Error {
   constructor(code, message, status) {
@@ -12,18 +16,30 @@ export class ApiError extends Error {
 }
 
 const GENERIC = 'Something went wrong. Try again in a moment.';
+const SIGN_IN = 'Sign in to use saved plans.';
 
 /**
  * @param {string} path  the part after /api, such as '/rooms?q=JKB%203106'
- * @param {{ method?: string, body?: object, signal?: AbortSignal }} options
- *   signal lets the caller cancel a request that a newer one has replaced
+ * @param {{ method?: string, body?: object, signal?: AbortSignal, auth?: boolean }} options
+ *   signal lets the caller cancel a request that a newer one has replaced.
+ *   auth sends the login token, for the endpoints that need one.
+ * @returns the response's JSON, or null for a success with no body (a delete's 204)
  */
-export async function api(path, { method = 'GET', body, signal } = {}) {
+export async function api(path, { method = 'GET', body, signal, auth = false } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (auth) {
+    // Read just before each call: Supabase refreshes the token first if it's about to expire.
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) throw new ApiError('UNAUTHORIZED', SIGN_IN, 401);
+    headers.authorization = `Bearer ${data.session.access_token}`;
+  }
+
   let res;
   try {
     res = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
@@ -32,8 +48,14 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     throw new ApiError('NETWORK', 'Can\'t reach the server. Check your connection and try again.', 0);
   }
 
+  if (res.status === 204) return null;
   const data = await res.json().catch(() => null);  // null when the body isn't JSON
   if (res.ok && data !== null) return data;
+
+  // The server no longer accepts this login (expired, or the account was deleted). Sign out
+  // here too, so the page shows the sign-in button again instead of failing on every click.
+  if (res.status === 401 && auth) await supabase.auth.signOut({ scope: 'local' });
+
   const { code = 'INTERNAL', message = GENERIC } = data?.error ?? {};
   throw new ApiError(code, message, res.status);
 }
@@ -52,3 +74,21 @@ export const getFloorPlans = (code) => api(`/buildings/${encodeURIComponent(code
  * @param signal  to cancel it when the stops change again before it comes back
  */
 export const getRoute = (body, signal) => api('/route', { method: 'POST', body, signal });
+
+// Saved plans: these need a login. A plan body is { name, avoid_stairs, stops: [{ room_id, arrive_by }] }.
+const plans = (path, options) => api(`/itineraries${path}`, { ...options, auth: true });
+
+/** GET /api/itineraries: [{ itinerary_id, name, avoid_stairs, updated_at, stop_count }], newest first */
+export const listPlans = () => plans('');
+
+/** GET /api/itineraries/:id: { itinerary_id, name, avoid_stairs, updated_at, stops } */
+export const getPlan = (id) => plans(`/${id}`);
+
+/** POST /api/itineraries: the saved plan, as getPlan returns it */
+export const createPlan = (body) => plans('', { method: 'POST', body });
+
+/** PUT /api/itineraries/:id: replaces the plan; returns it as getPlan does */
+export const updatePlan = (id, body) => plans(`/${id}`, { method: 'PUT', body });
+
+/** DELETE /api/itineraries/:id: null */
+export const deletePlan = (id) => plans(`/${id}`, { method: 'DELETE' });

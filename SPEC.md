@@ -47,13 +47,13 @@ This spec is the source of truth for the design. The [README](README.md) has the
 2. **Plan a day:** add `JKB 3106`, `TMCB 1170` and `MARB 130`. The map draws the route and lists the steps. Each floor shows its own part of the route plus the outdoor parts.
 3. **Avoid stairs:** turn on the toggle, and the route is recalculated without stairs.
 4. **Plan ahead:** pick a day and time (the default is now). On a Sunday, every building is closed.
-5. **Save and reopen:** sign in with an emailed magic link, name the plan and save it. When the plan is reopened, the day is today (or Monday, if today is Sunday). The time is the first stop's `arrive_by`, or now if it has none.
+5. **Save and reopen:** sign in with an emailed magic link, name the plan and save it. When the plan is reopened, the day is today (or Monday, if today is Sunday). The time is the first stop's `arrive_by`, or now if it has none; on a weekday with no class time, "When" just reads "Now".
 
 Searching and routing don't need a login. Only saving does.
 
 ### UI
 
-One page: a panel (search, trip options, stops, directions) beside the map. In `client/src/`, `App.jsx` holds the state, `components/` shows it, and `lib/` holds the pure helpers, which have Vitest tests (`npm test` in `client/`).
+One page: a panel (search, trip options, stops, saved plans, directions) beside the map. In `client/src/`, `App.jsx` holds the state, `components/` shows it, and `lib/` holds the pure helpers, which have Vitest tests (`npm test` in `client/`).
 
 - **Layout.** At 768 px and wider, the panel is a 360 px sidebar left of the map. Narrower, the map is on top at 55% of the screen height and the panel scrolls below it. The panel stays first in the page, so keyboard and screen reader users start at the search box.
 - **Colors.** Dark text on white. BYU royal blue `#0062B8` for the route, the markers, the Add button and the pressed floor. Red `#b3261e` for errors.
@@ -61,7 +61,16 @@ One page: a panel (search, trip options, stops, directions) beside the map. In `
   - The map flies to the room when it's the first stop or isn't added. Otherwise the new route fits the map, so there's one camera move each time.
   - The room that's already the last stop isn't added: "JKB 3106 is already the last stop." At 10 stops the box is disabled: "Up to 10 stops. Remove one to add another."
   - Messages show under the box, in an `aria-live="polite"` region.
-- **Stop list.** Each stop has ▲, ▼ and ✕ buttons, named like "Move stop 2, JKB 1102 up". If a move or removal leaves one room twice in a row, the list warns in the server's words ("Stop 3 is the same room as stop 2. Remove one of them.") and no route is requested. `arrive_by` comes with saved plans in Phase 5.
+- **Stop list.** Each stop has ▲, ▼ and ✕ buttons, named like "Move stop 2, JKB 1102 up". If a move or removal leaves one room twice in a row, the list warns in the server's words ("Stop 3 is the same room as stop 2. Remove one of them.") and no route is requested.
+  - When signed in, each stop has an optional "Arrive by" time under it: its class time, saved as `arrive_by`. Screen readers hear it as "Arrive by, stop 1, JKB 3106".
+  - The times are kept apart from the stops, keyed by each stop's key, so typing one doesn't change the stops or re-send the route.
+- **Saved plans.** A section between the stops and the directions.
+  - Signed out, a "Sign in to save plans" button opens an email box, and Supabase emails a magic link back to this page. A link that expired or was already used comes back with the reason in the address, which the section shows: "That sign-in link has expired or was already used. Send yourself a new one."
+  - Signed in, it shows "Signed in as …" with **Sign out**, which signs out this device only.
+  - A "Plan name" box, with **Save** and, once a plan is open, **Save as new**. Save updates the open plan, or creates one if none is open. It needs 2 stops and no room twice in a row, and the line under it says "Not saved yet", "Unsaved changes" or "All changes saved".
+  - "Your plans" lists the plans, most recently saved first, each with **Open** and **Delete**. Deleting, and opening over stops that aren't saved, first ask in the row ("Replace your 2 unsaved stops with "Monday classes"?"), with focus on **Cancel**.
+  - Opening a plan sets the stops, avoid-stairs and trip time (flow 5) and shows the first stop's floor; the new route fits the map when it arrives.
+  - If the API answers 401, the browser signs out, and the section says "Your sign-in has expired. Sign in again."
 - **Routing.** With 2 or more stops, a route is requested whenever the room IDs, avoid-stairs or the trip time change.
   - While it loads, the old route stays drawn and the panel says "Finding a route…". A newer request cancels the older one, so a slow answer never replaces a newer route.
   - The map fits a route when it arrives, but only when the stops changed, not for avoid-stairs or a new time.
@@ -387,11 +396,11 @@ All responses are JSON. Search and routing are public and rate-limited. Itinerar
 | GET | `/api/rooms?q=JKB%203106` | — | Look up one room. Returns `{ room_id, building, room_number, level, lng, lat }`, or 404. |
 | GET | `/api/buildings/:code/floors` | — | One building's floor plans as a GeoJSON FeatureCollection, one feature per floor with `properties: { building, level }`. A building with no floors mapped yet has no features; an unknown code is a 404. Sent with `Cache-Control: public, max-age=3600`. |
 | POST | `/api/route` | — | Body `{ room_ids: [..], avoid_stairs, day_of_week?, time? }`. Returns `{ trip, route: FeatureCollection, legs: [...], steps: [...], failed_legs: [...] }`. |
-| GET | `/api/itineraries` | ✔ | The user's saved plans. |
-| POST | `/api/itineraries` | ✔ | Create `{ name, avoid_stairs, stops: [{ room_id, arrive_by }] }`. |
-| GET | `/api/itineraries/:id` | ✔ | One plan and its stops. |
-| PUT | `/api/itineraries/:id` | ✔ | Replace the name, `avoid_stairs` and all stops in one transaction. Sets `updated_at = now()`. |
-| DELETE | `/api/itineraries/:id` | ✔ | Delete a plan. |
+| GET | `/api/itineraries` | ✔ | The user's saved plans, most recently saved first: `[{ itinerary_id, name, avoid_stairs, updated_at, stop_count }]`. |
+| POST | `/api/itineraries` | ✔ | Create `{ name, avoid_stairs, stops: [{ room_id, arrive_by }] }`. Returns a 201 and the plan, as GET one does. |
+| GET | `/api/itineraries/:id` | ✔ | One plan and its stops: `{ itinerary_id, name, avoid_stairs, updated_at, stops }`. Each stop has the shape `/api/rooms` returns, plus `arrive_by` (`HH:MM` or null). |
+| PUT | `/api/itineraries/:id` | ✔ | Replace the name, `avoid_stairs` and all stops in one transaction. Sets `updated_at = now()`. Returns the plan, as GET one does. |
+| DELETE | `/api/itineraries/:id` | ✔ | Delete a plan and its stops. A 204 with no body. |
 
 Rules:
 - **Room input:** `^\s*([A-Za-z]{2,5})\s*-?\s*([A-Za-z]?\d{1,4}[A-Za-z]?)\s*$` accepts `JKB 3106`, `jkb3106` and `MARB 130`.
@@ -400,6 +409,11 @@ Rules:
 - **Stops:** 2–10 rooms per route or plan, and never the same room twice in a row. pgRouting finds no path from a node to itself, so a repeated stop would look like a failed leg. Room IDs are whole numbers from 1 to 2³¹ − 1, Postgres's `int`.
 - **Trip time:** `day_of_week` is 0–6 and `time` is `HH:MM`. Both are optional: a missing one is filled in with now in Provo ([§6](#6-routing)).
 - **Ownership:** every itinerary query includes `WHERE user_id = $userId`. A request for someone else's plan gets a **404, not a 403**, so the response doesn't reveal that the plan exists.
+  - `itinerary_stops` has no `user_id`, so its queries join to `itineraries` to check the owner.
+  - A plan ID that isn't a UUID gets the same 404. Otherwise Postgres rejects it, and it becomes a 500.
+- **Plans:** the name is 1–100 characters once trimmed, the stops follow the rules above, and each `arrive_by` is `HH:MM` or null (left out counts as null).
+  - Creating and replacing a plan each run as one transaction on one connection from the pool: `begin`, the writes, `commit`, and `rollback` on any error.
+  - Replacing deletes the old stops and inserts the new ones numbered 1 to n. If a `room_id` isn't a room, the foreign key fails, everything rolls back, and the old stops stay. That's a 400 `ROOM_NOT_FOUND`, as in `/api/route`.
 - **Route response** ([§6](#6-routing)):
   - `trip` is `{ day_of_week, time, avoid_stairs }`, the values the route was planned for. When the server fills in the time, the UI can show which one it used.
   - Each feature in `route` carries `leg`, `level` and `edge_type`, so the map can filter by floor. `level` is null unless both ends of the edge are on the same floor: outdoors, at an entrance, or on a ramp between floors.
@@ -409,15 +423,15 @@ Rules:
 - **Unknown API paths** get a JSON 404 with code `NOT_FOUND`. Without it, they would fall through to the catch-all and get `index.html` with a 200 ([§11](#11-setup-and-deployment)).
 - **Errors** all have the same shape: `{ "error": { "code": "ROOM_NOT_FOUND", "message": "No room JKB 9999" } }`.
   - The status is 400 for bad input, 401 for a missing or invalid token, 404 for not found, and 429 when rate limited.
-  - The codes so far: `BAD_REQUEST` (including a body that isn't JSON, or is over 20 KB), `BAD_ROOM_FORMAT`, `ROOM_NOT_FOUND` (404 from `/api/rooms`, 400 from `/api/route`), `BUILDING_NOT_FOUND`, `NOT_FOUND` and `RATE_LIMITED`.
+  - The codes: `BAD_REQUEST` (including a body that isn't JSON, or is over 20 KB), `BAD_ROOM_FORMAT`, `ROOM_NOT_FOUND` (404 from `/api/rooms`; 400 from `/api/route` and when saving a plan), `BUILDING_NOT_FOUND`, `ITINERARY_NOT_FOUND`, `NOT_FOUND`, `UNAUTHORIZED` and `RATE_LIMITED`.
   - Anything else is a 500 with code `INTERNAL` and a generic message. The details are logged on the server, never sent: a database error can name the host, a table or a column.
   - A route with failed legs is still a 200.
 
-**Auth middleware**
+**Auth middleware** (`server/middleware/auth.js`)
 1. Read the Bearer token.
-2. Call `supabase.auth.getUser(token)` using a server-side client made with the project URL and the publishable key.
-3. If the token is missing or invalid, return 401.
-4. Look up the `users` row by `auth_id`, and insert it only on first login.
+2. Call `supabase.auth.getUser(token)` using a server-side client made with the project URL and the publishable key, and `auth: { persistSession: false, autoRefreshToken: false }`. `createApp` takes this check as `verifyToken`, so tests can pass a fake one.
+3. If the token is missing, or Supabase rejects it with a 4xx, return 401 `UNAUTHORIZED`. If Supabase can't be reached, it's a 500 instead, so the browser doesn't sign the student out over an outage.
+4. Look up the `users` row by `auth_id`. On first login, insert it with `on conflict (auth_id) do nothing` and look it up again, which is safe if two first requests arrive at once.
 5. Set `req.user = { user_id, role }`.
 
 ---
@@ -460,7 +474,8 @@ The browser is untrusted. Express enforces every access rule ([§3](#3-architect
 **Privacy:** a saved plan is a student's schedule, showing where they'll be and when. Treat it as sensitive:
 - use random UUIDs
 - don't allow sharing
-- don't log routes together with user IDs
+- don't log request bodies, or routes together with user IDs
+- send the login token only with saved-plan requests, so a route is never tied to an account
 - don't use GPS
 
 **Physical security**
@@ -589,7 +604,9 @@ if (existsSync(path.join(dist, 'index.html'))) {
 }
 ```
 
-**Server layout.** `createApp({ db })` in `app.js` builds the app without starting it, so tests can give it a fake database; `index.js` starts it with the real pool from `db.js`. The routes are in `routes/`. The pure logic is in `lib/`: `parseRoom`, `validate`, `routing` (matching legs and shaping the response) and `directions`. Each has unit tests that need no database, and `test/integration.test.js` runs the API against `campus-dev`, skipping itself when `DATABASE_URL` isn't set.
+**Server layout.** `createApp({ db, verifyToken })` in `app.js` builds the app without starting it, so tests can give it a fake database and a fake token check; `index.js` starts it with the real pool from `db.js` and the Supabase check from `middleware/auth.js`. The routes are in `routes/`. The pure logic is in `lib/`: `parseRoom`, `validate`, `routing` (matching legs and shaping the response) and `directions`. Each has unit tests that need no database.
+- `test/integration.test.js` runs the API against `campus-dev`, skipping itself when `DATABASE_URL` isn't set.
+- `test/itineraries.test.js` does the same for saved plans. It also needs two Auth users, made in the dashboard with auto-confirm: `plan-test-a@example.com` and `plan-test-b@example.com`. A fake `verifyToken` stands in for their logins, and each run deletes their `users` rows, and so their plans, before and after.
 
 **Environment variables.** Keep `.env` out of git.
 
@@ -609,7 +626,7 @@ if (existsSync(path.join(dist, 'index.html'))) {
 **Before the demo**
 - Free Supabase projects pause after about 7 days of low activity. Check the dashboard and make sure the project is active.
 - Render's free tier sleeps when idle, and the first request can take up to a minute. Use Starter for the demo month.
-- Supabase's built-in email sender allows only a few emails per hour. That's fine for a demo; add your own SMTP provider if you need more.
+- Supabase's built-in email sender only delivers to people on the project's team, and only a few emails an hour ([Supabase docs](https://supabase.com/docs/guides/auth/auth-smtp)). Anyone else who tries to sign in gets no link. If people outside the team will sign in at the demo, set up your own SMTP provider in the project's Auth settings.
 
 ---
 
@@ -648,7 +665,8 @@ A domain name is optional and costs about $12/year. Avoid tile providers that ch
 - **Failed legs:** with one building closed, the legs that don't need it are still drawn.
 - **Graph:** `pgr_connectedComponents` finds one connected group in the seed data.
 - **Access control (IDOR):**
-  - user B requesting user A's plan gets a 404
+  - user B requesting user A's plan gets a 404, and can't replace or delete it
+  - a plan ID that isn't a UUID gets the same 404
   - a request with no token gets a 401
   - the Data API returns `[]` or a `permission denied` error, never rows
 - **Itineraries:** reordering stops and saving works, and the replace-all-stops transaction rolls back cleanly on error.

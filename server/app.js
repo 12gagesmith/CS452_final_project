@@ -6,7 +6,9 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { apiNotFound, AppError, errorHandler } from './lib/errors.js';
+import { requireAuth } from './middleware/auth.js';
 import { buildingsRouter } from './routes/buildings.js';
+import { itinerariesRouter } from './routes/itineraries.js';
 import { roomsRouter } from './routes/rooms.js';
 import { routeRouter } from './routes/route.js';
 
@@ -27,13 +29,19 @@ function limiter(limit) {
   });
 }
 
+// Without a verifyToken, every login token is refused. Tests that never sign in need
+// nothing, and a server started without the real check locks saved plans instead of opening them.
+const refuseEveryToken = async () => null;
+
 /**
  * @param {object} deps
- * @param {{ query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }} deps.db
- *   the pg Pool, or a fake with the same query() in tests
+ * @param {{ query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>, connect?: Function }} deps.db
+ *   the pg Pool, or a fake with the same query() in tests. Saving a plan also uses connect().
+ * @param {(token: string) => Promise<{ id: string, email: string } | null>} [deps.verifyToken]
+ *   who a login token belongs to: supabaseVerifier() in index.js, a fake in tests
  * @param {{ rooms: number, route: number }} [deps.limits]  requests per minute per IP address
  */
-export function createApp({ db, limits = DEFAULT_LIMITS }) {
+export function createApp({ db, verifyToken = refuseEveryToken, limits = DEFAULT_LIMITS }) {
   const app = express();
 
   // 1. Render's proxy is the one hop in front of Express. Trusting it makes req.ip the
@@ -71,6 +79,8 @@ export function createApp({ db, limits = DEFAULT_LIMITS }) {
   api.use('/rooms', roomsRouter({ db }));
   api.use('/buildings', buildingsRouter({ db }));
   api.use('/route', routeRouter({ db }));
+  // Saved plans need a login: requireAuth runs first and sets req.user, or answers 401.
+  api.use('/itineraries', requireAuth({ db, verifyToken }), itinerariesRouter({ db }));
   app.use('/api', api);
   app.use('/api', apiNotFound);
 
