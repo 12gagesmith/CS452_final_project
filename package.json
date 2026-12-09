@@ -1,0 +1,12 @@
+{
+  "name": "campus-room-router",
+  "private": true,
+  "description": "Build and start commands for Render (BUILD_PLAN.md, Phase 6). Each part keeps its own packages in client/ and server/.",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "npm ci --prefix server --omit=dev && npm ci --prefix client --include=dev && npm run build --prefix client",
+    "start": "node server/index.js"
+  }
+}
