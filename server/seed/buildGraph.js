@@ -2,8 +2,10 @@
 // Pure functions with no database access, so the rules are easy to unit-test.
 // Node IDs here are array indexes. seed.js swaps them for real node_ids.
 
-export const STAIRS_COST = 15;    // spec §6: a flight of stairs between two floors
-export const ELEVATOR_COST = 30;  // spec §6: waiting for and riding the elevator
+// Fixed costs in meters of walking, at the app's 80 m a minute (spec §6).
+export const STAIRS_COST = 15;        // a flight of stairs between two floors: about 12 s
+export const ELEVATOR_WAIT = 50;      // waiting for the elevator and its doors, once a ride: about 38 s
+export const ELEVATOR_PER_FLOOR = 5;  // riding it one floor: about 4 s
 
 // Every coordinate must look like longitude/latitude near BYU. A layer saved in a
 // projected CRS (meters) fails this, instead of quietly loading somewhere else.
@@ -226,17 +228,30 @@ export function buildGraph({ walkways = [], indoorLines = [], indoorPoints = [] 
     if (!shafts.has(k)) shafts.set(k, []);
     shafts.get(k).push(p);
   }
+  // An elevator's wait is paid once a ride, not once a floor (BUILD_PLAN.md, change 16). So
+  // each of its stops gets a "car" node in the same spot: getting in and getting out cost half
+  // the wait each, and the cars are linked floor to floor by the ride. Walking past the
+  // elevator's door costs nothing, since the cars hang off it.
+  const carFor = (p) => {
+    const door = nodeIndex.get(p.key);
+    const car = nodes.length;
+    nodes.push({ ...nodes[door], id: car });
+    edges.push({ source: door, target: car, type: 'elevator', accessible: true, cost: ELEVATOR_WAIT / 2, coords: null });
+    return car;
+  };
   for (const ps of shafts.values()) {
     const { building, shaft } = ps[0];
     const types = [...new Set(ps.map((p) => p.type))];
     if (types.length > 1) { problems.push(`${building} shaft ${shaft} mixes ${types.join(' and ')} points`); continue; }
     ps.sort((a, b) => a.level - b.level);
+    // A shaft on one floor so far links nothing, so it gets no car either.
+    const stopAt = ps[0].type === 'elevator' && ps.length > 1 ? ps.map(carFor) : ps.map((p) => nodeIndex.get(p.key));
     for (let j = 1; j < ps.length; j++) {
       const a = ps[j - 1], b = ps[j];
       if (a.level === b.level) { problems.push(`${building} shaft ${shaft} is on level ${a.level} twice: ${where(a.coord)} and ${where(b.coord)}`); continue; }
-      const edge = { source: nodeIndex.get(a.key), target: nodeIndex.get(b.key), type: a.type };
+      const edge = { source: stopAt[j - 1], target: stopAt[j], type: a.type };
       if (a.type === 'stairs') Object.assign(edge, { accessible: false, cost: STAIRS_COST, coords: null });
-      if (a.type === 'elevator') Object.assign(edge, { accessible: true, cost: ELEVATOR_COST, coords: null });
+      if (a.type === 'elevator') Object.assign(edge, { accessible: true, cost: ELEVATOR_PER_FLOOR, coords: null });
       // A ramp is walked like a hallway, so it's drawn and costed by its length (BUILD_PLAN.md, change 5).
       if (a.type === 'ramp') Object.assign(edge, { accessible: true, cost: null, coords: [a.coord, b.coord] });
       edges.push(edge);

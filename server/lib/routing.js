@@ -46,8 +46,8 @@ export function matchLegs(stops, rows) {
   });
 }
 
-// distance_m counts a flight of stairs as 15 m and an elevator as 30 m (spec §6): the
-// time they take, as walking distance. So minutes come out about right.
+// distance_m counts a flight of stairs as 15 m, and an elevator ride as 50 m of waiting plus
+// 5 m a floor (spec §6): the time they take, as walking distance. So minutes come out about right.
 function summary({ leg, from, to, rows }) {
   const meters = rows.length ? rows.at(-1).agg_cost : 0;
   return {

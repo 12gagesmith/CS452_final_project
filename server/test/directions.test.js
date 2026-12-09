@@ -47,6 +47,23 @@ describe('buildSteps', () => {
     ]);
   });
 
+  it('counts getting in and out of the elevator as part of one ride', () => {
+    const rows = path(1, [
+      [3, JKB(1), 'door', 'hallway'],
+      [30, JKB(1), 'elevator', 'elevator'],  // the elevator's door: getting in
+      [31, JKB(1), 'elevator', 'elevator'],  // the car on floor 1
+      [32, JKB(2), 'elevator', 'elevator'],
+      [33, JKB(3), 'elevator', 'elevator'],  // the car on floor 3: getting out
+      [34, JKB(3), 'elevator', 'hallway'],   // the elevator's door on floor 3
+      [1, JKB(3), 'door'],
+    ]);
+    expect(stepsFor([c, a], rows)).toEqual([
+      '1 L1 Start at JKB 1129.',
+      '1 L3 Take the elevator to floor 3.',
+      '1 L3 Arrive at JKB 3106.',
+    ]);
+  });
+
   it('exits one building and enters the next', () => {
     const rows = path(1, [
       [3, JKB(1), 'door', 'hallway'],

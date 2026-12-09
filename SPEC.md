@@ -141,7 +141,7 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
 | `buildings` | One row per building. `code` (`JKB`) is what users type. `footprint` is the outline drawn on the map. |
 | `building_hours` | Open and close times for each building on each day of the week. No row means closed that day. |
 | `floors` | One row per floor. `level` is the floor number (3 for `JKB 3106`). `plan` is the floor drawing shown when that floor is selected. |
-| `nodes` | Points in the walking graph: hallway junctions, doors, entrances, stairs, elevators, the ends of ramps between floors, sidewalk junctions. A NULL `floor_id` means outdoors. |
+| `nodes` | Points in the walking graph: hallway junctions, doors, entrances, stairs, elevators (with a car node at each stop, [§6](#6-routing)), the ends of ramps between floors, sidewalk junctions. A NULL `floor_id` means outdoors. |
 | `edges` | Walkable segments between nodes, with the column names pgRouting expects. `accessible = false` marks stairs and steps. |
 | `rooms` | Links `JKB` + `3106` to a floor and to the room's door node, where routes start and end. |
 | `users` | One row per account, linked to Supabase Auth. No password column. `role` is `user` or `editor`. |
@@ -307,10 +307,14 @@ WHERE b.code = $1 AND r.room_number = $2;   -- both uppercase
 
 **Graph rules**
 - **Edge `cost` is in meters,** computed at import with `ST_Length(geom::geography)`.
-- **Floor changes have fixed costs:** about 15 m per floor for stairs and about 30 m for an elevator, to allow for waiting. Tune both by testing. A ramp between floors costs its length, like a hallway.
+- **Floor changes have fixed costs,** in meters of walking at 80 m a minute, so a route's minutes come out about right. A ramp between floors costs its length, like a hallway.
+  - **Stairs: 15 m a floor,** about 12 s for a flight.
+  - **Elevator: 50 m once a ride, plus 5 m a floor.** The wait for the elevator and its doors (about 38 s) is paid once, however far it goes, and each floor adds about 4 s. So one floor costs 55 m and three cost 65 m. With stairs allowed, the stairs win unless they're more than 40 m farther away for one floor, or 20 m for three.
+  - These replaced 15 m a floor for stairs and 30 m a floor for the elevator in Phase 7. Charging the wait on every floor made a one-floor ride too cheap, so routes took the elevator down a floor when the stairs were a little farther away, and made a three-floor ride cost 90 m.
 - **Edges are two-way** (`reverse_cost = cost`). Set `reverse_cost = -1` for a one-way path.
 - **Stairs and steps are `accessible = false`.** Only edges that change floors are `stairs` edges. Steps that stay on one level keep the type of where they are: outdoor steps, which OpenStreetMap tags `highway=steps`, are `outdoor` edges, and steps within a floor are `hallway` edges. That way directions never say "Take the stairs to floor null".
 - **Stair, elevator and ramp edges link floors.** Points that share a `shaft` ID (`S1`, `E1`, `R1`) are linked between each pair of floors next to each other in that shaft, so no extra table is needed. Stair and elevator edges have no geometry. A `ramp` edge is accessible and is drawn as a straight line between its two ends.
+- **An elevator has a car node at each stop,** in the same spot as its point. Getting in and getting out are `elevator` edges between the point and the car, 25 m each, so one ride pays the 50 m wait once. The cars are linked floor to floor by 5 m `elevator` edges. Walking past an elevator's door costs nothing, since the cars hang off it. A shaft drawn on one floor so far gets no car.
 - **Every building entrance connects to the outdoor walkways.**
 
 **Edges for a trip.** This function leaves out stairs when asked, along with any edge that touches a floor of a building that is closed at the trip's day and time:
@@ -372,7 +376,7 @@ ORDER BY r.seq;
 **Legs.** By default (`strict := false`), `pgr_dijkstraVia` silently skips a leg it can't route, and still returns the legs after it.
 - **Match the legs by their stops.** With n stops, the request expects n − 1 `(start_vid, end_vid)` pairs. Match each pair, in order, to the paths in the result by their start and end nodes, never by `path_id`. A pair with no path is a failed leg.
 - **Two rooms behind one door** (rooms in a suite) share a node. pgRouting skips that pair too, so it's a 0 m leg whose only step is "Arrive at …".
-- **Each leg** that routed is `{ leg, from, to, distance_m, minutes }`. `distance_m` is the path's `agg_cost`, which counts stairs and elevators by their fixed costs, so `minutes` at 80 m a minute comes out about right.
+- **Each leg** that routed is `{ leg, from, to, distance_m, minutes }`. `distance_m` is the path's `agg_cost`, which counts stairs and elevators by their fixed costs (their time as walking distance), so `minutes` at 80 m a minute comes out about right.
 - **Route features.** One LineString per edge that has a line, with `{ leg, level, edge_type }`. `level` is set only when both ends of the edge are on the same floor, so the map shows the edge with that floor. Outdoor edges, entrance connectors and ramps between floors get `null`, and are drawn whichever floor is showing. Stair and elevator edges have no line.
 
 **Failed legs** still get a 200, and the legs that worked are still drawn. Each one in `failed_legs` gets a reason, checking the cheapest cause first:
@@ -382,7 +386,7 @@ ORDER BY r.seq;
 
 **Directions.** Walk through each leg's path in order. Each step is `{ text, leg, level }`, where `level` is the floor you're on after the step, so the UI can switch floors when a step is clicked. Add a step:
 - at the start ("Start at JKB 3106"), and at the start of a leg after a failed one
-- for a run of `stairs`, `elevator` or `ramp` edges of one type, naming the floor where the run ends ("Take the stairs to floor 1", not "to floor 2", then "to floor 1"; "Take the ramp to floor 4")
+- for a run of `stairs`, `elevator` or `ramp` edges of one type, naming the floor where the run ends ("Take the stairs to floor 1", not "to floor 2", then "to floor 1"; "Take the ramp to floor 4"). Getting in and out of an elevator are `elevator` edges too, so they're part of its one step.
 - at an `entrance` node, "Enter TMCB" if the node before it is outdoors, or "Exit JKB" if the node after it is
 - at each stop ("Arrive at TMCB 1170")
 
@@ -558,7 +562,7 @@ This is the biggest time cost in the project. Map only **2–4 buildings** indoo
    - set `level` from the building's own numbering (JKB 3106 is on level 3); basements are 0, and lower basements are negative
 3. **Connect.**
    - Join each entrance to its nearest outdoor node with `ORDER BY geom <-> entrance_geom LIMIT 1`, which uses the GiST index.
-   - Add stair, elevator and ramp edges between floors, by `shaft` ID.
+   - Add stair, elevator and ramp edges between floors, by `shaft` ID, with a car node at each elevator stop ([§6](#6-routing)).
 4. **Load.** `npm run seed` in `server/` loads everything in one transaction:
    - `server/seed/buildGraph.js` turns the GeoJSON into nodes, edges and rooms. It rounds coordinates to 7 decimal places (about 1 cm) and makes a node of every vertex that ends a line, is shared by two lines in the same space (outdoors, or one floor), or has a point on it. It then splits the lines at those nodes. It has no database access, so it's unit-tested, and it stops with a list of every problem it finds, such as a point that isn't on a vertex or a room on two doors.
    - `server/scripts/seed.js` upserts buildings and floors, and replaces `building_hours` from `data/building_hours.csv`, entered by hand from BYU's published hours. It inserts the new nodes and edges beside the old ones, setting `cost` as described in [§6](#6-routing).
