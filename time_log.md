@@ -9,3 +9,4 @@
 | 12/5/26 | 2.3 | Finished mapping JKB, and had Claude write a script to convert/transfer that data into Supabase |
 | 12/6/26 | 3.7 | Pushed data to supabase, worked with Claude to create the API, and progressed on making the UI |
 | 12/7/26 | 3.0 | Finished the UI, and created the functionality to sign in and save plans to your account |
+| 12/8/26 | 3.0 | Deployed the app on the web, edited routes in JKB to center points and have more accurate stairs |

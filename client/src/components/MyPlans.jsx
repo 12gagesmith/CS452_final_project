@@ -1,9 +1,10 @@
 // The signed-in part of "Saved plans" (spec §2, flow 5; BUILD_PLAN.md Phase 5): name and save
 // what's on screen, and open or delete saved plans. SavedPlans makes a fresh one for each
 // user (key={user.id}), so nothing from one account carries over to the next.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPlan, deletePlan, getPlan, listPlans, updatePlan } from '../lib/api.js';
 import { useAuth } from '../lib/auth.js';
+import { useFocusLater } from '../lib/focus.js';
 import { cantSave, planBody, replaceQuestion, samePlan, withSaved } from '../lib/plans.js';
 
 /**
@@ -23,13 +24,8 @@ export default function MyPlans({ user, setNotice, stops, arriveBy, avoidStairs,
   const say = (text, error = false) => setMessage({ text, error });
 
   // Focus follows the student's action: to Cancel when a row asks a question, back to the button
-  // that asked when they cancel. Set focusNext to an element's id; it's focused after the next render.
-  const focusNext = useRef(null);
-  useEffect(() => {
-    if (!focusNext.current) return;
-    document.getElementById(focusNext.current)?.focus();
-    focusNext.current = null;
-  });
+  // that asked when they cancel (lib/focus.js).
+  const focusLater = useFocusLater();
 
   /** Shows a failed request's message. A 401 has already signed them out (lib/api.js), and this
    *  component is about to disappear, so that message goes to SavedPlans instead. */
@@ -67,7 +63,7 @@ export default function MyPlans({ user, setNotice, stops, arriveBy, avoidStairs,
     const asNew = event.nativeEvent.submitter?.value === 'new';  // which button submitted the form
     if (!current.name) {
       say('Give the plan a name.', true);
-      focusNext.current = 'plan-name';
+      focusLater('plan-name');
       return;
     }
     setBusy(true);
@@ -97,7 +93,7 @@ export default function MyPlans({ user, setNotice, stops, arriveBy, avoidStairs,
     const question = replaceQuestion(current, open, entry);
     if (!question) return openPlan(entry);
     setAsking({ id: entry.itinerary_id, kind: 'open', question });
-    focusNext.current = `cancel-${entry.itinerary_id}`;
+    focusLater(`cancel-${entry.itinerary_id}`);
   }
 
   async function openPlan(entry) {
@@ -124,7 +120,7 @@ export default function MyPlans({ user, setNotice, stops, arriveBy, avoidStairs,
 
   function askToDelete(entry) {
     setAsking({ id: entry.itinerary_id, kind: 'delete', question: `Delete "${entry.name}"? This can't be undone.` });
-    focusNext.current = `cancel-${entry.itinerary_id}`;  // so a stray Enter doesn't delete
+    focusLater(`cancel-${entry.itinerary_id}`);  // so a stray Enter doesn't delete
   }
 
   async function deleteIt(entry) {
@@ -144,12 +140,12 @@ export default function MyPlans({ user, setNotice, stops, arriveBy, avoidStairs,
     setPlans((list) => list.filter((p) => p.itinerary_id !== entry.itinerary_id));
     if (open?.itinerary_id === entry.itinerary_id) setOpen(null);  // its stops stay on screen, unsaved
     say(`Deleted "${entry.name}".`);
-    focusNext.current = 'plans-list-heading';  // its row is gone, so focus goes to the list
+    focusLater('plans-list-heading');  // its row is gone, so focus goes to the list
     setBusy(false);
   }
 
   function cancel() {
-    focusNext.current = `${asking.kind}-${asking.id}`;  // back to the button that asked
+    focusLater(`${asking.kind}-${asking.id}`);  // back to the button that asked
     setAsking(null);
   }
 

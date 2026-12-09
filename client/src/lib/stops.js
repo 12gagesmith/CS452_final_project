@@ -26,9 +26,37 @@ export function moveStop(stops, i, delta) {
 
 export const removeStop = (stops, i) => stops.filter((_, k) => k !== i);
 
+// Element IDs, so keyboard focus can be put back after the list changes. A stop's buttons are
+// named by what they do and the stop's key, such as "up-3f2a…"; they follow the stop as it moves.
+export const SEARCH_ID = 'room-search';
+export const stopButtonId = (action, stop) => `${action}-${stop.key}`;  // 'up', 'down' or 'remove'
+
 /**
- * One map marker per room, at its door. A room visited twice gets one marker listing both
- * stop numbers ("1, 3"), instead of two markers drawn on top of each other.
+ * Where focus goes after moving stop i (BUILD_PLAN Phase 7): the same arrow on the moved stop,
+ * so pressing it again keeps moving it, or the other arrow once that one is disabled because
+ * the stop reached the top or bottom. Null when it can't move.
+ */
+export function focusAfterMove(stops, i, delta) {
+  const j = i + delta;
+  if (j < 0 || j >= stops.length) return null;
+  if (j === 0) return stopButtonId('down', stops[i]);
+  if (j === stops.length - 1) return stopButtonId('up', stops[i]);
+  return stopButtonId(delta < 0 ? 'up' : 'down', stops[i]);
+}
+
+/**
+ * Where focus goes after removing stop i: the Remove button of the stop that takes its place,
+ * or of the one above if it was last, or the search box when no stops are left.
+ */
+export function focusAfterRemove(stops, i) {
+  const next = stops[i + 1] ?? stops[i - 1];
+  return next ? stopButtonId('remove', next) : SEARCH_ID;
+}
+
+/**
+ * One map marker per room, at its door node, which sits in the middle of the room. A room
+ * visited twice gets one marker listing both stop numbers ("1, 3"), instead of two markers
+ * drawn on top of each other.
  * @returns {{ room_id, lng, lat, level, label, title }[]}
  */
 export function markersFor(stops) {

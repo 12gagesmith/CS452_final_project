@@ -43,7 +43,7 @@ This spec is the source of truth for the design. The [README](README.md) has the
 
 ## 2. User flows
 
-1. **Look up a room:** type `JKB 3106`. The map zooms to the JKB, switches to floor 3 and marks the room's door.
+1. **Look up a room:** type `JKB 3106`. The map zooms to the JKB, switches to floor 3 and marks the middle of the room.
 2. **Plan a day:** add `JKB 3106`, `TMCB 1170` and `MARB 130`. The map draws the route and lists the steps. Each floor shows its own part of the route plus the outdoor parts.
 3. **Avoid stairs:** turn on the toggle, and the route is recalculated without stairs.
 4. **Plan ahead:** pick a day and time (the default is now). On a Sunday, every building is closed.
@@ -60,8 +60,10 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
 - **Adding stops.** One search box always adds a stop. A found room switches the map to its floor, and its building's floor plans load once.
   - The map flies to the room when it's the first stop or isn't added. Otherwise the new route fits the map, so there's one camera move each time.
   - The room that's already the last stop isn't added: "JKB 3106 is already the last stop." At 10 stops the box is disabled: "Up to 10 stops. Remove one to add another."
-  - Messages show under the box, in an `aria-live="polite"` region.
+  - Messages show under the box, in an `aria-live="polite"` region. A room that isn't in the map, whether or not its building is mapped, gets "That room is not mapped".
+  - Before the first stop, a hint under the box says what to do and lists the buildings that have rooms, from `GET /api/buildings`: "Type a room to find it on the map. Add two or more for a walking route between them. Mapped so far: JKB, TMCB." The box's `aria-describedby` names the hint, so screen readers read it with the box. If the list can't be loaded, the hint leaves it out.
 - **Stop list.** Each stop has ▲, ▼ and ✕ buttons, named like "Move stop 2, JKB 1102 up". If a move or removal leaves one room twice in a row, the list warns in the server's words ("Stop 3 is the same room as stop 2. Remove one of them.") and no route is requested.
+  - Keyboard focus follows the stop. After ▲ or ▼ it stays on the same arrow of the moved stop, or moves to the other arrow once that one is disabled at the top or bottom. After ✕ it goes to the ✕ of the stop that took its place, the one above if it was last, or the search box when none are left. Without this, the button pressed moves or disappears and focus drops to the top of the page.
   - When signed in, each stop has an optional "Arrive by" time under it: its class time, saved as `arrive_by`. Screen readers hear it as "Arrive by, stop 1, JKB 3106".
   - The times are kept apart from the stops, keyed by each stop's key, so typing one doesn't change the stops or re-send the route.
 - **Saved plans.** A section between the stops and the directions.
@@ -393,7 +395,8 @@ All responses are JSON. Search and routing are public and rate-limited. Itinerar
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/health` | — | Render's health check. Returns `{ ok: true }` without touching the database, since restarting the server wouldn't fix a database outage. |
-| GET | `/api/rooms?q=JKB%203106` | — | Look up one room. Returns `{ room_id, building, room_number, level, lng, lat }`, or 404. |
+| GET | `/api/rooms?q=JKB%203106` | — | Look up one room. Returns `{ room_id, building, room_number, level, lng, lat }`, or a 404 `ROOM_NOT_FOUND` saying "That room is not mapped". |
+| GET | `/api/buildings` | — | The buildings that have rooms, for the hint before the first stop: `[{ code, name }]`, by code. A building whose outline is loaded but whose floors aren't drawn yet isn't listed. Sent with `Cache-Control: public, max-age=3600`. |
 | GET | `/api/buildings/:code/floors` | — | One building's floor plans as a GeoJSON FeatureCollection, one feature per floor with `properties: { building, level }`. A building with no floors mapped yet has no features; an unknown code is a 404. Sent with `Cache-Control: public, max-age=3600`. |
 | POST | `/api/route` | — | Body `{ room_ids: [..], avoid_stairs, day_of_week?, time? }`. Returns `{ trip, route: FeatureCollection, legs: [...], steps: [...], failed_legs: [...] }`. |
 | GET | `/api/itineraries` | ✔ | The user's saved plans, most recently saved first: `[{ itinerary_id, name, avoid_stairs, updated_at, stop_count }]`. |
@@ -421,7 +424,7 @@ Rules:
   - `steps` lists `{ text, leg, level }`.
   - `failed_legs` lists `{ leg, from, to, reason, message }`, where `reason` is `BUILDING_CLOSED`, `STAIRS_ONLY` or `NO_PATH`.
 - **Unknown API paths** get a JSON 404 with code `NOT_FOUND`. Without it, they would fall through to the catch-all and get `index.html` with a 200 ([§11](#11-setup-and-deployment)).
-- **Errors** all have the same shape: `{ "error": { "code": "ROOM_NOT_FOUND", "message": "No room JKB 9999" } }`.
+- **Errors** all have the same shape: `{ "error": { "code": "ROOM_NOT_FOUND", "message": "That room is not mapped" } }`.
   - The status is 400 for bad input, 401 for a missing or invalid token, 404 for not found, and 429 when rate limited.
   - The codes: `BAD_REQUEST` (including a body that isn't JSON, or is over 20 KB), `BAD_ROOM_FORMAT`, `ROOM_NOT_FOUND` (404 from `/api/rooms`; 400 from `/api/route` and when saving a plan), `BUILDING_NOT_FOUND`, `ITINERARY_NOT_FOUND`, `NOT_FOUND`, `UNAUTHORIZED` and `RATE_LIMITED`.
   - Anything else is a 500 with code `INTERNAL` and a generic message. The details are logged on the server, never sent: a database error can name the host, a table or a column.
@@ -546,9 +549,10 @@ This is the biggest time cost in the project. Map only **2–4 buildings** indoo
    ```
    Keep the outlines of your chosen buildings for `buildings.footprint`. Don't split the walkways in QGIS: the seed script splits lines where they share a vertex (step 4). Two paths that cross without a shared vertex stay apart, which is right for a bridge. The seed also keeps only the largest connected piece of walkways and drops the small islands that touch nothing else (34 in the 2026-12-03 export), since no route can use them.
 2. **Indoors.** For each floor, place a floor-plan image on the map with QGIS's Georeferencer. Images can come from posted evacuation maps, Physical Facilities, or walking the building yourself. Then:
-   - draw hallway centerlines, and a short doorway line from the hallway to each door
+   - draw hallway centerlines, and a straight doorway line from the hallway, in front of each room's main door, to the middle of the room
    - give steps within a floor their own line, typed `steps`
    - add points for doors, entrances, stairs, elevators and the ends of ramps between floors, each exactly on a line vertex. Stair, elevator and ramp points that link floors share a `shaft` ID.
+   - put each door point at the room end of its doorway line, in the middle of the room, so routes end there and the map marks the room rather than its doorway
    - tag each feature with its building code, level, type, and room number (for doors)
    - trace walls and rooms for `floors.plan`
    - set `level` from the building's own numbering (JKB 3106 is on level 3); basements are 0, and lower basements are negative

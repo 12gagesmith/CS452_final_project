@@ -6,7 +6,7 @@ export class AppError extends Error {
   /**
    * @param {number} status   HTTP status: 400, 401, 404 or 429
    * @param {string} code     for the client to check, such as 'ROOM_NOT_FOUND'
-   * @param {string} message  for a person to read, such as 'No room JKB 9999'
+   * @param {string} message  for a person to read, such as 'That room is not mapped'
    */
   constructor(status, code, message) {
     super(message);

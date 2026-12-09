@@ -65,6 +65,9 @@ export async function api(path, { method = 'GET', body, signal, auth = false } =
 /** GET /api/rooms: { room_id, building, room_number, level, lng, lat } */
 export const findRoom = (text) => api(`/rooms?q=${encodeURIComponent(text)}`);
 
+/** GET /api/buildings: the buildings with rooms to find, [{ code, name }] */
+export const getBuildings = () => api('/buildings');
+
 /** GET /api/buildings/:code/floors: a FeatureCollection, one feature per floor */
 export const getFloorPlans = (code) => api(`/buildings/${encodeURIComponent(code)}/floors`);
 

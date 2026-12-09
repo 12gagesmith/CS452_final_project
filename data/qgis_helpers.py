@@ -3,8 +3,9 @@
 Run in QGIS's Python console (Plugins > Python Console):
 
     exec(open('/Users/gagesmith/Documents/CS/CS452/final_project/data/qgis_helpers.py').read())
-    setup()      # first time only: makes the three drawing layers and turns on snapping
-    floor(1)     # draw on floor 1: new features get level 1, and only floor 1 shows
+    setup()           # first time only: makes the three drawing layers and turns on snapping
+    floor(1, 'TMCB')  # draw TMCB floor 1: new features get TMCB and level 1, and only that floor shows
+    floor(2)          # next floor of the same building: floor() remembers the last building
 
 setup() makes temporary layers, because QGIS can't keep the fields of an empty
 GeoJSON file. Draw one feature in each, then right-click it > Make Permanent >
@@ -12,7 +13,9 @@ GeoJSON, saved as data/<layer name>.geojson in EPSG:4326, and run floor() again.
 """
 from qgis.core import Qgis, QgsDefaultValue, QgsProject, QgsTolerance, QgsVectorLayer
 
-BUILDING = 'JKB'
+# The building floor() draws. Kept when this file is run again, so a re-run
+# doesn't quietly switch back to JKB.
+BUILDING = globals().get('BUILDING', 'JKB')
 
 LAYERS = {
     'indoor_lines': 'LineString?crs=EPSG:4326'
@@ -51,7 +54,11 @@ def setup():
     print('Snapping (vertex and segment, 12 px) and topological editing are on.')
 
 
-def floor(level, building=BUILDING):
+def floor(level, building=None):
+    global BUILDING
+    if building:
+        BUILDING = building.strip().upper()
+    building = BUILDING
     layers = [(name, _layer(name)) for name in LAYERS]
     missing = [name for name, layer in layers if layer is None]
     if missing:

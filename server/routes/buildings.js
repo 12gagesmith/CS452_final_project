@@ -1,4 +1,5 @@
-// GET /api/buildings/:code/floors (spec §7): one building's floor plans, for the floor switcher.
+// GET /api/buildings (spec §7): the buildings with rooms to search, for the panel's hint.
+// GET /api/buildings/:code/floors: one building's floor plans, for the floor switcher.
 import express from 'express';
 import { AppError } from '../lib/errors.js';
 
@@ -12,16 +13,31 @@ const FLOORS_SQL = `
   where b.code = $1
   order by f.level`;
 
+// Only buildings with rooms: TMCB's outline is in the table before its floors are drawn.
+const MAPPED_SQL = `
+  select b.code, b.name
+  from buildings b
+  where exists (select 1 from rooms r where r.building_id = b.building_id)
+  order by b.code`;
+
+// Both answers change only when the map is reseeded, so browsers can keep them for an hour.
+const CACHE_AN_HOUR = 'public, max-age=3600';
+
 export function buildingsRouter({ db }) {
   const router = express.Router();
+
+  router.get('/', async (req, res) => {
+    const { rows } = await db.query(MAPPED_SQL);
+    res.set('Cache-Control', CACHE_AN_HOUR);
+    res.json(rows);
+  });
 
   router.get('/:code/floors', async (req, res) => {
     const code = req.params.code.toUpperCase();
     const { rows } = await db.query(FLOORS_SQL, [code]);
     if (!rows.length) throw new AppError(404, 'BUILDING_NOT_FOUND', `No building ${code}`);
 
-    // Floor plans change only when the map is reseeded, so browsers can keep them for an hour.
-    res.set('Cache-Control', 'public, max-age=3600');
+    res.set('Cache-Control', CACHE_AN_HOUR);
     res.json({
       type: 'FeatureCollection',
       features: rows

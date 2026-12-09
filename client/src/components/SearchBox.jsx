@@ -2,7 +2,7 @@
 // and the room is looked up. The server checks the format, so its message is shown as is.
 import { useState } from 'react';
 import { findRoom } from '../lib/api.js';
-import { FULL_MESSAGE } from '../lib/stops.js';
+import { FULL_MESSAGE, SEARCH_ID } from '../lib/stops.js';
 
 /**
  * @param {(room) => Promise<{ added: boolean, message: string | null }>} onFound
@@ -23,7 +23,7 @@ export default function SearchBox({ onFound, full }) {
       setMessage(message ?? '');
       if (added) setText('');  // ready for the next room
     } catch (err) {
-      setMessage(err.message);  // such as "No room JKB 9999"
+      setMessage(err.message);  // such as "That room is not mapped"
     } finally {
       setBusy(false);
     }
@@ -31,10 +31,10 @@ export default function SearchBox({ onFound, full }) {
 
   return (
     <form className="search" onSubmit={handleSubmit}>
-      <label htmlFor="room-search">Add a room</label>
+      <label htmlFor={SEARCH_ID}>Add a room</label>
       <div className="search-row">
         <input
-          id="room-search"
+          id={SEARCH_ID}
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -44,7 +44,7 @@ export default function SearchBox({ onFound, full }) {
           autoCapitalize="characters"
           spellCheck={false}
           disabled={full}
-          aria-describedby="search-message"
+          aria-describedby="start-hint search-message"  // the hint is there only before the first stop
         />
         <button type="submit" disabled={full || busy}>Add</button>
       </div>

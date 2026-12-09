@@ -33,10 +33,10 @@ describe('api', () => {
   });
 
   test('throws the server\'s code and message', async () => {
-    vi.stubGlobal('fetch', reply(404, { error: { code: 'ROOM_NOT_FOUND', message: 'No room JKB 9999' } }));
+    vi.stubGlobal('fetch', reply(404, { error: { code: 'ROOM_NOT_FOUND', message: 'That room is not mapped' } }));
     const err = await api('/rooms?q=JKB%209999').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
-    expect(err).toMatchObject({ code: 'ROOM_NOT_FOUND', message: 'No room JKB 9999', status: 404 });
+    expect(err).toMatchObject({ code: 'ROOM_NOT_FOUND', message: 'That room is not mapped', status: 404 });
   });
 
   test('throws a generic error when the body isn\'t JSON', async () => {

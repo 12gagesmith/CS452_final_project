@@ -22,7 +22,9 @@ export function roomsRouter({ db }) {
     if (!room) throw new AppError(400, 'BAD_ROOM_FORMAT', 'Type a building code and a room number, such as JKB 3106.');
 
     const { rows } = await db.query(ROOM_SQL, [room.building, room.roomNumber]);
-    if (!rows.length) throw new AppError(404, 'ROOM_NOT_FOUND', `No room ${room.building} ${room.roomNumber}`);
+    // One message whether the building has no indoor map yet or the room isn't in it. The
+    // panel lists the mapped buildings (GET /api/buildings), so this doesn't need to.
+    if (!rows.length) throw new AppError(404, 'ROOM_NOT_FOUND', 'That room is not mapped');
     res.json(rows[0]);
   });
 

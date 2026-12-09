@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { cantAdd, FULL_MESSAGE, markersFor, MAX_STOPS, moveStop, removeStop, repeatWarning, roomLabel } from './stops.js';
+import {
+  cantAdd, focusAfterMove, focusAfterRemove, FULL_MESSAGE, markersFor, MAX_STOPS, moveStop, removeStop, repeatWarning, roomLabel, SEARCH_ID,
+} from './stops.js';
 
 const room = (id, number = String(1100 + id)) => ({ room_id: id, building: 'JKB', room_number: number, key: `k${id}` });
 const ids = (stops) => stops.map((s) => s.room_id);
@@ -59,7 +61,7 @@ describe('markersFor', () => {
   const LNG = { 1: -111.649, 2: -111.648 };
   const at = (id, level) => ({ ...room(id), lng: LNG[id], lat: 40.25, level });
 
-  test('gives each stop a numbered marker at its door, with its floor', () => {
+  test('gives each stop a numbered marker at its door node, with its floor', () => {
     expect(markersFor([at(1, 3), at(2, 1)])).toEqual([
       { room_id: 1, lng: -111.649, lat: 40.25, level: 3, label: '1', title: 'Stop 1: JKB 1101' },
       { room_id: 2, lng: -111.648, lat: 40.25, level: 1, label: '2', title: 'Stop 2: JKB 1102' },
@@ -82,5 +84,38 @@ describe('repeatWarning', () => {
   test('names the first repeat, in the server\'s words', () => {
     const stops = [room(1), room(2), room(2), room(3), room(3)];
     expect(repeatWarning(stops)).toBe('Stop 3 is the same room as stop 2. Remove one of them.');
+  });
+});
+
+describe('focusAfterMove', () => {
+  const stops = [room(1), room(2), room(3), room(4)];
+
+  test('stays on the arrow that was pressed, on the stop that moved', () => {
+    expect(focusAfterMove(stops, 2, -1)).toBe('up-k3');
+    expect(focusAfterMove(stops, 1, +1)).toBe('down-k2');
+  });
+
+  test('switches to the other arrow when the stop reaches the top or bottom', () => {
+    expect(focusAfterMove(stops, 1, -1)).toBe('down-k2');
+    expect(focusAfterMove(stops, 2, +1)).toBe('up-k3');
+    expect(focusAfterMove(stops.slice(0, 2), 0, +1)).toBe('up-k1');
+  });
+
+  test('is null when the stop can\'t move', () => {
+    expect(focusAfterMove(stops, 0, -1)).toBeNull();
+    expect(focusAfterMove(stops, 3, +1)).toBeNull();
+  });
+});
+
+describe('focusAfterRemove', () => {
+  test('goes to the stop that takes its place, or the one above if it was last', () => {
+    const stops = [room(1), room(2), room(3)];
+    expect(focusAfterRemove(stops, 0)).toBe('remove-k2');
+    expect(focusAfterRemove(stops, 1)).toBe('remove-k3');
+    expect(focusAfterRemove(stops, 2)).toBe('remove-k2');
+  });
+
+  test('goes to the search box when the last stop is removed', () => {
+    expect(focusAfterRemove([room(1)], 0)).toBe(SEARCH_ID);
   });
 });

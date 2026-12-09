@@ -1,5 +1,5 @@
-// GET /api/rooms and GET /api/buildings/:code/floors against a fake db, which returns
-// canned rows and records the parameters each query got. No database needed.
+// GET /api/rooms, GET /api/buildings and GET /api/buildings/:code/floors against a fake db,
+// which returns canned rows and records the parameters each query got. No database needed.
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.js';
@@ -32,10 +32,10 @@ describe('GET /api/rooms', () => {
     expect(db.params).toEqual([]);
   });
 
-  it('sends 404 ROOM_NOT_FOUND naming the room', async () => {
-    const res = await request(createApp({ db: fakeDb() })).get('/api/rooms').query({ q: 'jkb 9999' });
+  it('sends 404 ROOM_NOT_FOUND, saying the room is not mapped', async () => {
+    const res = await request(createApp({ db: fakeDb() })).get('/api/rooms').query({ q: 'esc 101' });
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({ error: { code: 'ROOM_NOT_FOUND', message: 'No room JKB 9999' } });
+    expect(res.body).toEqual({ error: { code: 'ROOM_NOT_FOUND', message: 'That room is not mapped' } });
   });
 
   it('sends a generic 500 when the database fails, leaking nothing', async () => {
@@ -44,6 +44,16 @@ describe('GET /api/rooms', () => {
     const res = await request(createApp({ db })).get('/api/rooms').query({ q: 'JKB 3106' });
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: { code: 'INTERNAL', message: 'Something went wrong on our end. Try again in a moment.' } });
+  });
+});
+
+describe('GET /api/buildings', () => {
+  it('lists the mapped buildings as { code, name }, cacheable for an hour', async () => {
+    const jkb = { code: 'JKB', name: 'Jesse Knight Building' };
+    const res = await request(createApp({ db: fakeDb([jkb]) })).get('/api/buildings');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([jkb]);
+    expect(res.headers['cache-control']).toBe('public, max-age=3600');
   });
 });
 

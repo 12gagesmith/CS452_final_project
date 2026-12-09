@@ -119,7 +119,7 @@ The seed script works out the graph from how features touch, so these drawing ru
 
 - **Points sit on line vertices.** In QGIS, turn on snapping (to vertex and segment) and **topological editing**. Every door, entrance, stair, elevator and ramp point must sit exactly on a vertex of a line on the same floor.
 - **Lines connect only at shared vertices.** Snap a doorway's end onto the hallway; topological editing adds the matching vertex to the hallway for you. Lines that cross without a shared vertex stay unconnected. That's correct for a bridge outdoors and a mistake indoors.
-- **Doors go at the room end of a short `doorway` line** that runs from the hallway to the door. For several rooms behind one door, set `room` to a list like `3106,3108`.
+- **Door points go in the middle of the room,** at the end of a straight `doorway` line that starts on the hallway in front of the room's main door. That's where routes end and where the map marks the room. For several rooms behind one door, set `room` to a list like `3106,3108` and put the point in the room the door opens into. *(Until Phase 7, door points sat at the door itself; see [change 15](#changes-to-fold-into-the-spec).)*
 - **`shaft` links floors.** The stair points for one staircase share an ID on every floor, such as `S1`. Elevators work the same way, such as `E1`.
 - **A ramp between floors** gets a `ramp` point at each end, sharing an ID such as `R1`, each at the end of a short hallway line on its floor. Don't use `stairs` points for it: they make the link not accessible. JKB has one, by 3100A, from floor 3 up to floor 4.
 - **Entrances** are points on the indoor lines of the floor their outside door is on. JKB sits on a slope, so it has them on more than one floor. The outdoor walkways need a line that ends a step outside each one.
@@ -443,9 +443,14 @@ client/src/
 *About 5 hours. Spec §14, step 7.*
 
 - [ ] **Add the other buildings one at a time:** draw it, seed `campus-dev`, run `check-graph`, test a route into it, and only then start the next.
+  - *So far:* JKB was redrawn first. Its room dots moved to the middle of each room ([change 15](#changes-to-fold-into-the-spec)), its stairwells were redrawn with `steps` lines inside them, and two stairwells were added between floors 3 and 4 (`S8`, `S9`). Seeded into `campus-dev`, all 65 rooms kept their `room_id`, the graph stayed one connected group, and every room can still be reached without stairs. TMCB is next.
 - [ ] **Tune the stair and elevator costs** (spec §6) against how long they take on foot.
 - [ ] **Run the whole spec §13 checklist,** and turn each item into an automated test where you can. Time a 10-stop route against the 1 s target.
-- [ ] **Polish:** loading states, empty states, clear error messages and keyboard focus.
+  - [x] **The items one building can test.** Most were already tests from Phases 3 and 5. Phase 7 added three to `test/integration.test.js`: the graph is one connected group; `STAIRS_ONLY` end to end, by closing the elevators, ramps and walkways to step-free routes inside a transaction that's rolled back (every JKB room has a step-free way in, so the data has no real case); and the Data API giving the publishable key no rows from all 9 tables.
+  - [x] **Time a 10-stop route.** About 140 ms (median) from a laptop against `campus-dev`, both before and after the JKB redraw, and about 100 ms on the live site.
+  - [ ] **The items that need two buildings,** once TMCB is seeded: a route between buildings, and failed legs with one building closed.
+- [x] **Polish:** loading states, empty states, clear error messages and keyboard focus.
+  - *As built:* loading, failed-request and failed-leg states were already in place from Phases 4 and 5. Phase 7 added a hint before the first stop that lists the mapped buildings ([change 13](#changes-to-fold-into-the-spec)), the message "That room is not mapped" ([change 14](#changes-to-fold-into-the-spec)), and keyboard focus that follows a stop after ▲, ▼ or ✕, which used to drop to the top of the page. `lib/focus.js` holds the focus hook, now shared with the saved plans.
 - [ ] **Before the demo** (spec §11): reseed `campus-demo`, switch Render to Starter, and check that the Supabase project isn't paused.
 - [ ] **Wrap up the docs:** add local setup steps and the live link to the README, update the ERD image (`users.auth_id` as `uuid`), close the items in spec §15, and check that every [spec change](#changes-to-fold-into-the-spec) is ticked.
 - [ ] **Stretch goals,** only once everything above is done: the best stop order (spec §1), self-hosted PMTiles (spec §9) and checking hours per leg.
@@ -475,3 +480,8 @@ This plan adds to or changes the spec in the places below. They're accepted, but
 
 **Phase 5**
 - [x] **12. A plan ID that isn't a UUID returns 404,** the same answer as someone else's plan (§7).
+
+**Phase 7**
+- [x] **13. The API gains `GET /api/buildings`,** the buildings that have rooms, for the hint shown before the first stop (§2, §7).
+- [x] **14. A room that isn't found says "That room is not mapped",** whether or not its building is mapped (§2, §7).
+- [x] **15. Room dots go in the middle of the room,** at the end of a doorway line from the hallway, instead of at the door, so the map marks the room itself (§2, §10).

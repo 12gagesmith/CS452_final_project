@@ -43,9 +43,22 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
 
     it('sends 400 for a bad format and 404 for a room that isn\'t there', async () => {
       expectError(await request(app).get('/api/rooms').query({ q: 'the JKB' }), 400, 'BAD_ROOM_FORMAT');
-      const res = await request(app).get('/api/rooms').query({ q: 'JKB 9999' });
-      expectError(res, 404, 'ROOM_NOT_FOUND');
-      expect(res.body.error.message).toBe('No room JKB 9999');
+      // A room missing from a mapped building, and a building with no indoor map, read the same.
+      for (const q of ['JKB 9999', 'ESC 101']) {
+        const res = await request(app).get('/api/rooms').query({ q });
+        expectError(res, 404, 'ROOM_NOT_FOUND');
+        expect(res.body.error.message).toBe('That room is not mapped');
+      }
+    });
+  });
+
+  describe('mapped buildings', () => {
+    it('lists the buildings that have rooms, JKB among them', async () => {
+      const res = await request(app).get('/api/buildings');
+      expect(res.status).toBe(200);
+      expect(res.body).toContainEqual({ code: 'JKB', name: 'Jesse Knight Building' });
+      const { rows } = await pool.query('select distinct b.code from rooms join buildings b using (building_id) order by 1');
+      expect(res.body.map((b) => b.code)).toEqual(rows.map((r) => r.code));
     });
   });
 
@@ -88,6 +101,32 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
       expect(res.body.failed_legs).toEqual([]);
       expect(texts(res)).toContain('Take the elevator to floor 1.');
       expect(texts(res).some((t) => t.includes('stairs'))).toBe(false);
+    });
+
+    it('says STAIRS_ONLY, naming both rooms, when only stairs reach a stop', async () => {
+      // Every JKB room has a step-free way in, so make one that doesn't: inside a transaction
+      // that's rolled back, close the elevators, ramps and outdoor walkways to step-free
+      // routes. JKB has entrances on several floors, so closing the outdoors too keeps a way
+      // around outside from counting, whatever the walkways look like after a reseed.
+      // The route endpoint only calls db.query, so the app can run on that one connection.
+      const client = await pool.connect();
+      try {
+        await client.query('begin');
+        await client.query(`update edges set accessible = false where edge_type in ('elevator', 'ramp', 'outdoor')`);
+        const inTransaction = createApp({ db: client, limits: { rooms: 1000, route: 1000 } });
+        const trip = { room_ids: [id['JKB 3106'], id['JKB 1129']], day_of_week: 1, time: '10:00' };
+
+        const stepFree = await request(inTransaction).post('/api/route').send({ ...trip, avoid_stairs: true });
+        expect(stepFree.status).toBe(200);
+        expect(stepFree.body.failed_legs).toEqual([{
+          leg: 1, from: 'JKB 3106', to: 'JKB 1129', reason: 'STAIRS_ONLY', message: "There's no step-free way from JKB 3106 to JKB 1129.",
+        }]);
+        const withStairs = await request(inTransaction).post('/api/route').send({ ...trip, avoid_stairs: false });
+        expect(withStairs.body.failed_legs).toEqual([]);
+      } finally {
+        await client.query('rollback');
+        client.release();
+      }
     });
 
     it('routes every leg of a multi-stop trip, with each leg\'s features tagged', async () => {
@@ -153,6 +192,15 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
     });
   });
 
+  describe('graph', () => {
+    it('is one connected group, so every node can reach every other', async () => {
+      const { rows } = await pool.query(`
+        select count(distinct component)::int as groups
+        from pgr_connectedComponents('select edge_id as id, source, target, cost, reverse_cost from edges')`);
+      expect(rows[0].groups).toBe(1);
+    });
+  });
+
   describe('errors', () => {
     it('sends the standard shape on every 400 and 404', async () => {
       expectError(await route(['JKB 3106']), 400, 'BAD_REQUEST');
@@ -160,5 +208,20 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
       expectError(await request(app).post('/api/route').send({ room_ids: [id['JKB 3106'], 2 ** 31 - 1], avoid_stairs: false }), 400, 'ROOM_NOT_FOUND');
       expectError(await request(app).get('/api/nope'), 404, 'NOT_FOUND');
     });
+  });
+});
+
+// Supabase's Data API must hand out nothing with the publishable key: RLS is on and no table
+// grants anything to anon (spec §8, §13). This is the Phase 1 curl, for every table.
+const TABLES = ['buildings', 'building_hours', 'floors', 'nodes', 'edges', 'rooms', 'users', 'itineraries', 'itinerary_stops'];
+
+describe.skipIf(!process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY)('Data API on campus-dev', () => {
+  it.each(TABLES)('gives the publishable key no rows from %s', async (table) => {
+    const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${table}?select=*&limit=1`, {
+      headers: { apikey: process.env.SUPABASE_PUBLISHABLE_KEY },
+    });
+    const body = await res.json();
+    // An empty list or permission denied (42501) both pass. Any rows fail.
+    expect(res.ok ? body : body.code).toEqual(res.ok ? [] : '42501');
   });
 });

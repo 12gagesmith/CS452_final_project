@@ -5,15 +5,17 @@ import FloorSwitcher from './components/FloorSwitcher.jsx';
 import MapView from './components/MapView.jsx';
 import SavedPlans from './components/SavedPlans.jsx';
 import SearchBox from './components/SearchBox.jsx';
+import StartHint from './components/StartHint.jsx';
 import StopList from './components/StopList.jsx';
 import TripOptions from './components/TripOptions.jsx';
-import { getFloorPlans, getRoute } from './lib/api.js';
+import { getBuildings, getFloorPlans, getRoute } from './lib/api.js';
 import { levelsOf, mergeFloorPlans } from './lib/floors.js';
 import { routeSummary } from './lib/directions.js';
 import { boundsOf } from './lib/route.js';
 import { useAuth } from './lib/auth.js';
+import { useFocusLater } from './lib/focus.js';
 import { fromPlan, tripForPlan } from './lib/plans.js';
-import { cantAdd, MAX_STOPS, moveStop, removeStop, repeatWarning } from './lib/stops.js';
+import { cantAdd, focusAfterMove, focusAfterRemove, MAX_STOPS, moveStop, removeStop, repeatWarning } from './lib/stops.js';
 import { provoNow, tripFields } from './lib/trip.js';
 import './App.css';
 
@@ -30,6 +32,14 @@ export default function App() {
   const [plans, setPlans] = useState({});    // floor plans by building code, kept once loaded
   const requested = useRef(new Set());       // buildings whose plans are loaded or loading
   const mapRef = useRef(null);
+  const focusLater = useFocusLater();        // after a stop moves or goes, focus follows it
+
+  // The buildings with indoor maps, for the hint before the first stop. If they can't be
+  // loaded, the hint just leaves the list out: it's a nicety, not worth an error message.
+  const [mapped, setMapped] = useState(null);
+  useEffect(() => {
+    getBuildings().then(setMapped).catch(() => {});
+  }, []);
 
   // The trip options, set in TripOptions. They start as stairs allowed, now in Provo.
   const [avoidStairs, setAvoidStairs] = useState(false);
@@ -146,11 +156,18 @@ export default function App() {
       <main className="panel">
         <h1>Campus Room Router</h1>
         <SearchBox onFound={handleFound} full={stops.length >= MAX_STOPS} />
+        {stops.length === 0 && <StartHint buildings={mapped} />}
         <TripOptions trip={trip} onTrip={setTrip} avoidStairs={avoidStairs} onAvoidStairs={setAvoidStairs} />
         <StopList
           stops={stops}
-          onMove={(i, delta) => setStops(moveStop(stops, i, delta))}
-          onRemove={(i) => setStops(removeStop(stops, i))}
+          onMove={(i, delta) => {
+            focusLater(focusAfterMove(stops, i, delta));
+            setStops(moveStop(stops, i, delta));
+          }}
+          onRemove={(i) => {
+            focusLater(focusAfterRemove(stops, i));
+            setStops(removeStop(stops, i));
+          }}
           showTimes={Boolean(user)}
           arriveBy={arriveBy}
           onArriveBy={(key, time) => setArriveBy({ ...arriveBy, [key]: time })}

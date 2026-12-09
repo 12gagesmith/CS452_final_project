@@ -242,6 +242,16 @@
   color: #5b6770;
 }
 
+/* Before the first stop: what to type, and which buildings are mapped. */
+.start-hint {
+  margin: 0 0 12px;
+  color: #5b6770;
+}
+
+.start-hint p {
+  margin: 0 0 4px;
+}
+
 /* Messages. Keeps its height when empty, so nothing jumps when one appears. */
 .status {
   min-height: 1.4em;

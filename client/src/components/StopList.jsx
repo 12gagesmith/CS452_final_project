@@ -1,6 +1,6 @@
 // The stops in order, with buttons to move each one up or down or remove it. When signed in,
 // each stop also has an optional "Arrive by" time (a class time), which saved plans keep.
-import { repeatWarning, roomLabel } from '../lib/stops.js';
+import { repeatWarning, roomLabel, stopButtonId } from '../lib/stops.js';
 
 /**
  * @param stops  the stops, each with a unique key
@@ -30,9 +30,10 @@ export default function StopList({ stops, onMove, onRemove, showTimes, arriveBy,
                     position from the <ol>, so this copy is hidden from them. */}
                 <span className="stop-number" aria-hidden="true">{i + 1}</span>
                 <span className="stop-name">{roomLabel(stop)}</span>
-                <button type="button" onClick={() => onMove(i, -1)} disabled={i === 0} aria-label={`Move ${name} up`}>▲</button>
-                <button type="button" onClick={() => onMove(i, +1)} disabled={i === stops.length - 1} aria-label={`Move ${name} down`}>▼</button>
-                <button type="button" onClick={() => onRemove(i)} aria-label={`Remove ${name}`}>✕</button>
+                {/* The ids let App put focus back on a stop's button after it moves or one goes. */}
+                <button id={stopButtonId('up', stop)} type="button" onClick={() => onMove(i, -1)} disabled={i === 0} aria-label={`Move ${name} up`}>▲</button>
+                <button id={stopButtonId('down', stop)} type="button" onClick={() => onMove(i, +1)} disabled={i === stops.length - 1} aria-label={`Move ${name} down`}>▼</button>
+                <button id={stopButtonId('remove', stop)} type="button" onClick={() => onRemove(i)} aria-label={`Remove ${name}`}>✕</button>
               </div>
               {showTimes && (
                 <div className="stop-time">
