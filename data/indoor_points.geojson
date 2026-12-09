@@ -139,6 +139,12 @@
 {"type":"Feature","properties":{"building":"TMCB","level":1,"type":"elevator","room":null,"shaft":"E1"},"geometry":{"type":"Point","coordinates":[-111.651257264072569,40.249308883478029]}},
 {"type":"Feature","properties":{"building":"TMCB","level":1,"type":"stairs","room":null,"shaft":"S4"},"geometry":{"type":"Point","coordinates":[-111.651249690381604,40.249330155883541]}},
 {"type":"Feature","properties":{"building":"TMCB","level":1,"type":"stairs","room":null,"shaft":"S5"},"geometry":{"type":"Point","coordinates":[-111.651444182765445,40.249342641857574]}},
-{"type":"Feature","properties":{"building":"TMCB","level":1,"type":"entrance","room":null,"shaft":null},"geometry":{"type":"Point","coordinates":[-111.650774002762077,40.249853591240317]}}
+{"type":"Feature","properties":{"building":"TMCB","level":1,"type":"entrance","room":null,"shaft":null},"geometry":{"type":"Point","coordinates":[-111.650774002762077,40.249853591240317]}},
+{"type":"Feature","properties":{"building":"TMCB","level":-1,"type":"door","room":"1062","shaft":null},"geometry":{"type":"Point","coordinates":[-111.651524671931341,40.24926918424098]}},
+{"type":"Feature","properties":{"building":"TMCB","level":-1,"type":"door","room":"1066","shaft":null},"geometry":{"type":"Point","coordinates":[-111.651526185709599,40.249325412574123]}},
+{"type":"Feature","properties":{"building":"TMCB","level":-1,"type":"door","room":"1027","shaft":null},"geometry":{"type":"Point","coordinates":[-111.651165401893266,40.249378944984869]}},
+{"type":"Feature","properties":{"building":"TMCB","level":-1,"type":"stairs","room":null,"shaft":"S5"},"geometry":{"type":"Point","coordinates":[-111.651444056048319,40.249338081907453]}},
+{"type":"Feature","properties":{"building":"TMCB","level":-1,"type":"stairs","room":null,"shaft":"S4"},"geometry":{"type":"Point","coordinates":[-111.651249365431369,40.249331301599291]}},
+{"type":"Feature","properties":{"building":"TMCB","level":-1,"type":"elevator","room":null,"shaft":"E1"},"geometry":{"type":"Point","coordinates":[-111.651257814781886,40.249308008499604]}}
 ]
 }

@@ -126,6 +126,7 @@ The seed script works out the graph from how features touch, so these drawing ru
 - **Steps within a floor** get their own short line with `type` = `steps`, split from the hallway at the top and bottom step. JKB's wings meet at different heights on floors 2 and 3. A ramp within a floor is an ordinary `hallway`.
 - **One door per room.** `rooms` points each room at a single door node, so put a room number on only one door, its main one. The seed stops if a room number is on two doors.
 - **Field types:** `level` is a whole number. `building`, `type`, `room` and `shaft` are text, so `B101` and `3106,3108` survive.
+- **Basements are level -1,** and the one below is -2. Skip level 0: a shaft links each floor to the next one drawn, so stairs from -1 to 1 are one flight. The app shows -1 as `B`.
 - **Save every layer in EPSG:4326** (WGS 84). The seed stops if coordinates don't look like longitude and latitude near BYU, which catches a layer saved in meters.
 
 ### 2b. Outdoors
@@ -487,3 +488,4 @@ This plan adds to or changes the spec in the places below. They're accepted, but
 - [x] **14. A room that isn't found says "That room is not mapped",** whether or not its building is mapped (§2, §7).
 - [x] **15. Room dots go in the middle of the room,** at the end of a doorway line from the hallway, instead of at the door, so the map marks the room itself (§2, §10).
 - [x] **16. An elevator costs a 50 m wait once a ride plus 5 m a floor,** instead of 30 m a floor. Each stop gets a car node; getting in and out cost 25 m each (§5, §6, §10).
+- [x] **17. A basement is level -1, not 0,** and shows as `B` on the floor switcher, "Basement" to screen readers, and "the basement" in directions (§2, §5, §6, §10).

@@ -4,6 +4,16 @@
 import { label } from './routing.js';
 
 const FLOOR_CHANGES = new Set(['stairs', 'elevator', 'ramp']);
+
+/**
+ * A floor as the steps name it: "floor 3". Levels below ground are basements, so -1 is "the
+ * basement" and -2 "basement 2", the way the floor switcher shows B and B2 (spec §2, §6).
+ */
+export function floorName(level) {
+  if (level === -1) return 'the basement';
+  if (level < 0) return `basement ${-level}`;
+  return `floor ${level}`;
+}
 const isOutdoors = (row) => row !== undefined && row.floor_id === null;
 
 /** @param {{ leg, from, to, rows }[]} matched  from matchLegs; rows is null for a failed leg */
@@ -28,7 +38,7 @@ export function buildSteps(matched) {
       // A run of stair, elevator or ramp edges of one type is one step, named for the floor
       // where the run ends. So stairs from 1 to 3 say "to floor 3", not "to 2", then "to 3".
       if (next && FLOOR_CHANGES.has(row.edge_type) && next.edge_type !== row.edge_type) {
-        add(`Take the ${row.edge_type} to floor ${next.level}.`, next.level);
+        add(`Take the ${row.edge_type} to ${floorName(next.level)}.`, next.level);
       }
     });
 

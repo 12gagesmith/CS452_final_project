@@ -2,6 +2,7 @@
 // heading per leg with its steps under it. Clicking a step shows its floor on the map.
 // A leg that couldn't be routed sits in its place, with the server's reason in red.
 import { directionsFor, feet } from '../lib/directions.js';
+import { floorName } from '../lib/floors.js';
 import { plannedFor } from '../lib/trip.js';
 
 // Separators drawn as symbols, which screen readers would read out as "right arrow" or
@@ -40,7 +41,7 @@ export default function Directions({ answer, onStep }) {
                   repeat a step's text, such as two flights to the same floor. */}
               {leg.steps.map((step, i) => (
                 <li key={i}>
-                  <button type="button" className="step" title={`Show floor ${step.level}`} onClick={() => onStep(step.level)}>
+                  <button type="button" className="step" title={`Show ${floorName(step.level).toLowerCase()}`} onClick={() => onStep(step.level)}>
                     {step.text}
                   </button>
                 </li>

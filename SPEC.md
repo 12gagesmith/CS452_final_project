@@ -79,6 +79,7 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
   - A failed request clears the route and shows the error with a **Try again** button, which resends it.
   - When a route arrives, screen readers hear "Route ready: 560 ft, 2 min.", "Route ready, but 1 leg couldn't be routed." or "No route: every leg failed. See the directions." This text is hidden from sight, since the route itself shows.
 - **Floors.** A floor switcher floats in the map's top-right corner: a button for each level in the loaded floor plans, highest at the top, with the shown floor marked `aria-pressed`. The floor stays put when a route arrives.
+  - A basement's button says `B` (and `B2` for the one below), and screen readers hear "Basement" ("Basement 2").
   - The route on the shown floor and outdoors (`level` null) is drawn solid. Other floors' parts are drawn faded.
   - Stop markers carry the list's numbers ("1, 3" for a room visited twice) and are dimmed on other floors.
 - **Directions.** First "Planned for Monday at 9:41 AM, avoiding stairs", from the answer's `trip`, so the server's "now" shows. Then a total, and a heading for each leg with its distance and minutes, over an `<ol>` of its steps.
@@ -140,7 +141,7 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
 |-------|---------|
 | `buildings` | One row per building. `code` (`JKB`) is what users type. `footprint` is the outline drawn on the map. |
 | `building_hours` | Open and close times for each building on each day of the week. No row means closed that day. |
-| `floors` | One row per floor. `level` is the floor number (3 for `JKB 3106`). `plan` is the floor drawing shown when that floor is selected. |
+| `floors` | One row per floor. `level` is the floor number (3 for `JKB 3106`; -1 for a basement). `plan` is the floor drawing shown when that floor is selected. |
 | `nodes` | Points in the walking graph: hallway junctions, doors, entrances, stairs, elevators (with a car node at each stop, [§6](#6-routing)), the ends of ramps between floors, sidewalk junctions. A NULL `floor_id` means outdoors. |
 | `edges` | Walkable segments between nodes, with the column names pgRouting expects. `accessible = false` marks stairs and steps. |
 | `rooms` | Links `JKB` + `3106` to a floor and to the room's door node, where routes start and end. |
@@ -386,7 +387,7 @@ ORDER BY r.seq;
 
 **Directions.** Walk through each leg's path in order. Each step is `{ text, leg, level }`, where `level` is the floor you're on after the step, so the UI can switch floors when a step is clicked. Add a step:
 - at the start ("Start at JKB 3106"), and at the start of a leg after a failed one
-- for a run of `stairs`, `elevator` or `ramp` edges of one type, naming the floor where the run ends ("Take the stairs to floor 1", not "to floor 2", then "to floor 1"; "Take the ramp to floor 4"). Getting in and out of an elevator are `elevator` edges too, so they're part of its one step.
+- for a run of `stairs`, `elevator` or `ramp` edges of one type, naming the floor where the run ends ("Take the stairs to floor 1", not "to floor 2", then "to floor 1"; "Take the ramp to floor 4"). Getting in and out of an elevator are `elevator` edges too, so they're part of its one step. A level below ground is named as a basement: "Take the stairs to the basement" for -1, "to basement 2" for -2.
 - at an `entrance` node, "Enter TMCB" if the node before it is outdoors, or "Exit JKB" if the node after it is
 - at each stop ("Arrive at TMCB 1170")
 
@@ -559,7 +560,7 @@ This is the biggest time cost in the project. Map only **2–4 buildings** indoo
    - put each door point at the room end of its doorway line, in the middle of the room, so routes end there and the map marks the room rather than its doorway
    - tag each feature with its building code, level, type, and room number (for doors)
    - trace walls and rooms for `floors.plan`
-   - set `level` from the building's own numbering (JKB 3106 is on level 3); basements are 0, and lower basements are negative
+   - set `level` from the building's own numbering (JKB 3106 is on level 3). A basement is -1 and the one below it -2, like the B on an elevator's buttons. There's no level 0: a shaft links each floor to the next one drawn, so the stairs from -1 to 1 are one flight.
 3. **Connect.**
    - Join each entrance to its nearest outdoor node with `ORDER BY geom <-> entrance_geom LIMIT 1`, which uses the GiST index.
    - Add stair, elevator and ramp edges between floors, by `shaft` ID, with a car node at each elevator stop ([§6](#6-routing)).

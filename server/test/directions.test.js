@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSteps } from '../lib/directions.js';
+import { buildSteps, floorName } from '../lib/directions.js';
 import { matchLegs } from '../lib/routing.js';
 import { JKB, OUT, path, stop, TMCB } from './fakeRoute.js';
 
@@ -62,6 +62,22 @@ describe('buildSteps', () => {
       '1 L3 Take the elevator to floor 3.',
       '1 L3 Arrive at JKB 3106.',
     ]);
+  });
+
+  it('names the basement instead of numbering it', () => {
+    const lecture = stop('1170', 4, TMCB(1)), basement = stop('B092', 5, TMCB(-1));
+    const rows = path(1, [
+      [4, TMCB(1), 'door', 'hallway'],
+      [40, TMCB(1), 'stairs', 'stairs'],
+      [41, TMCB(-1), 'stairs', 'hallway'],
+      [5, TMCB(-1), 'door'],
+    ]);
+    expect(stepsFor([lecture, basement], rows)).toEqual([
+      '1 L1 Start at TMCB 1170.',
+      '1 L-1 Take the stairs to the basement.',
+      '1 L-1 Arrive at TMCB B092.',
+    ]);
+    expect([2, -1, -2].map(floorName)).toEqual(['floor 2', 'the basement', 'basement 2']);
   });
 
   it('exits one building and enters the next', () => {
