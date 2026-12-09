@@ -401,7 +401,7 @@ client/src/
 
 *About 2 hours. Spec §11 and §14, step 6.*
 
-- [ ] **Create `campus-demo`** in the same region as `campus-dev`. Put its values in `server/.env.demo`, which `.gitignore` already covers. Then load it:
+- [x] **Create `campus-demo`** in the same region as `campus-dev`. Put its values in `server/.env.demo`, which `.gitignore` already covers. Then load it:
   ```bash
   supabase db push --db-url "<campus-demo session pooler URL>"
   ```
@@ -409,11 +409,12 @@ client/src/
   cd server && node --env-file=.env.demo scripts/seed.js && node --env-file=.env.demo scripts/check-graph.js
   ```
   Run the Data API curl from Phase 1 against `campus-demo` too. As before, `[]` or a permission-denied error passes, and any rows fail.
-- [ ] **Add a root `package.json`,** so Render's commands stay short:
+  - *As built:* the seed matched `campus-dev`'s map data exactly (3,877 nodes, 4,894 edges, 65 rooms, 4 floors), and all 9 tables answered the Data API with permission denied (`42501`). Run the scripts as `env -u DATABASE_URL node --env-file=.env.demo …`: `--env-file` doesn't override a variable that's already set in the shell, so a stray `DATABASE_URL` would send the seed to the wrong project.
+- [x] **Add a root `package.json`,** so Render's commands stay short:
   ```json
   {
     "private": true,
-    "engines": { "node": ">=22" },
+    "engines": { "node": "24.x" },
     "scripts": {
       "build": "npm ci --prefix server --omit=dev && npm ci --prefix client --include=dev && npm run build --prefix client",
       "start": "node server/index.js"
@@ -421,13 +422,17 @@ client/src/
   }
   ```
   `--include=dev` makes sure Vite gets installed even if `NODE_ENV` is `production`.
-- [ ] **Create a Render Web Service** from the GitHub repo:
+  - *As built:* Node is pinned to `24.x`, the version used in development. `>=22` would let Render pick a newer major version that was never tested. The build was tried first in a fresh clone with `NODE_ENV=production` and the `VITE_` values in the environment, as on Render, and the built server was run against `campus-dev`.
+- [x] **Create a Render Web Service** from the GitHub repo:
   - Build command: `npm run build`. Start command: `npm start`.
   - Health check path: `/api/health`. Region: Oregon.
   - Environment variables, all from `campus-demo`: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
   - Use the Free instance type for now.
-- [ ] **In `campus-demo`'s Auth URL configuration,** set the Site URL to the Render URL, and add it to the Redirect URLs.
-- [ ] **Smoke-test on your phone:** look up a room, plan a route, switch floors, sign in with a magic link, save a plan and reopen it. Then load the site on a laptop and check the browser console for CSP errors.
+  - *As built:* the service is `byu-room-router`, live at <https://byu-room-router.onrender.com>. It's connected through Render's GitHub app with Auto-Deploy on Commit, so every push to `main` goes live. Render keeps values exactly as typed, so leave out any quotes `.env.demo` has around `DATABASE_URL`.
+- [x] **In `campus-demo`'s Auth URL configuration,** set the Site URL to the Render URL, and add it to the Redirect URLs.
+  - *As built:* that's the only Auth setting `campus-demo` needs. Phase 5's two test users stay in `campus-dev`, where the tests run.
+- [x] **Smoke-test on your phone:** look up a room, plan a route, switch floors, sign in with a magic link, save a plan and reopen it. Then load the site on a laptop and check the browser console for CSP errors.
+  - *As built:* all five flows worked on a phone. The sign-in created one `users` row in `campus-demo`, and the saved plan kept its 4 stops. On a laptop the console showed no errors. The CSP header and the built JavaScript both name `campus-demo`'s URL and not `campus-dev`'s.
 
 **Done when:** flows 1–5 work on the Render URL from a phone. Commit.
 

@@ -568,6 +568,7 @@ This is the biggest time cost in the project. Map only **2–4 buildings** indoo
 
 ```
 final_project/
+  package.json build and start commands for Render
   client/      React + Vite app
   server/      Express API (serves client/dist in production)
   supabase/    migrations (Supabase CLI)
@@ -617,9 +618,10 @@ if (existsSync(path.join(dist, 'index.html'))) {
 | server | `PORT` | `3000` locally; Render sets it in production |
 | client | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | Vite only exposes `VITE_` variables to the browser |
 
-**Supabase Auth.** Add `http://localhost:5173` and the Render URL to the Site URL and Redirect URLs. Otherwise, magic links won't return to the app.
+**Supabase Auth.** In each project, set the Site URL and add it to the Redirect URLs: `http://localhost:5173` in `campus-dev`, and the Render URL in `campus-demo`. Otherwise, magic links won't return to the app.
 
-**Render.** Use one Web Service, with its environment variables pointing at `campus-demo`.
+**Render.** Use one Web Service, `byu-room-router` at <https://byu-room-router.onrender.com>, with its environment variables pointing at `campus-demo`. It redeploys on every push to `main`.
+- The root `package.json` holds both steps, so Render's commands are just `npm run build` and `npm start`. It also pins Node to `24.x`, the version used in development.
 - The build step installs both packages and builds `client/`. The `VITE_` variables must be set at build time.
 - The start step runs `node server/index.js`.
 
