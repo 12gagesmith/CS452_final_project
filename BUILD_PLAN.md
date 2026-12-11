@@ -455,6 +455,10 @@ client/src/
   - *As built:* loading, failed-request and failed-leg states were already in place from Phases 4 and 5. Phase 7 added a hint before the first stop that lists the mapped buildings ([change 13](#changes-to-fold-into-the-spec)), the message "That room is not mapped" ([change 14](#changes-to-fold-into-the-spec)), and keyboard focus that follows a stop after ▲, ▼ or ✕, which used to drop to the top of the page. `lib/focus.js` holds the focus hook, now shared with the saved plans.
 - [ ] **Before the demo** (spec §11): reseed `campus-demo`, switch Render to Starter, and check that the Supabase project isn't paused.
 - [ ] **Wrap up the docs:** add local setup steps and the live link to the README, update the ERD image (`users.auth_id` as `uuid`), close the items in spec §15, and check that every [spec change](#changes-to-fold-into-the-spec) is ticked.
+  - [ ] **README:** local setup steps and the live link.
+  - [x] **ERD image:** `users.auth_id` is shown as `uuid`. The image is exported from `campus_map_erd.mmd`.
+  - [ ] **Spec §15:** close the remaining items.
+  - [ ] **Spec changes:** check that every one is ticked.
 - [ ] **Stretch goals,** only once everything above is done: the best stop order (spec §1), self-hosted PMTiles (spec §9) and checking hours per leg.
 
 ---

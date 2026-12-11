@@ -270,7 +270,7 @@ Notes:
 - **Constraints.** `UNIQUE (building_id, room_number)` allows only one JKB 3106. The composite foreign key on `(floor_id, building_id)` keeps a room's floor and building in agreement.
 - **Saving a plan replaces all its stops.** Delete the old stops and insert the new ones in one transaction, so reordering never runs into the `stop_order` unique constraint.
 - **Indexes.** These foreign keys need no extra index, because a constraint already provides one: `floors (building_id)`, `rooms (building_id)`, `itinerary_stops (itinerary_id)`, `building_hours (building_id)` and `users (auth_id)`. At this size, foreign key indexes matter more for deletes than for lookups: deleting a node has to find every edge that uses it.
-- **Change from the ERD image:** `users.auth_id` is `uuid`, not `text`, so it can reference `auth.users(id)`. Deleting an account then deletes that user's plans.
+- **Link to Supabase Auth.** `users.auth_id` is a `uuid` so it can reference `auth.users(id)`. Deleting an account then deletes that user's plans.
 
 ### Second migration: ramps
 
@@ -709,4 +709,4 @@ A domain name is optional and costs about $12/year. Avoid tile providers that ch
 - [ ] Find BYU's published building hours for the chosen buildings.
 - [ ] Check any CS 452 requirements (database features, write-up format) that should shape the build.
 - [x] Add `.env`, `node_modules/` and `dist/` to `.gitignore`.
-- [ ] Update `campus_map_erd.png` to show `users.auth_id` as `uuid`.
+- [x] Update `campus_map_erd.png` to show `users.auth_id` as `uuid`. Its Mermaid source is `campus_map_erd.mmd`.
