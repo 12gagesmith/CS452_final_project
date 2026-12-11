@@ -12,3 +12,4 @@
 | 12/8/26 | 3.0 | Deployed the app on the web, edited routes in JKB to center points and have more accurate stairs |
 | 12/9/26 | 3.0 | Began work on TMCB, finished 1st floor and basement. Also fixed slight errors with JKB routes |
 | 12/10/26 | 3.0 | Writing report, recording demo video, and reviewing code and designs |
+| Total | 30.0 |  |
