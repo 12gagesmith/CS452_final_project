@@ -13,6 +13,7 @@ search for classrooms and the map will display the fastest route between them. U
 <img src=campus_map_design_diagram.png width=750px>
 
 ## Demo Video
+https://github.com/user-attachments/assets/65fcb2df-0263-407b-8b07-cbb1585d8480
 
 ## Key Learnings
 - I learned about .geojson files, and how they can be used for displaying shapes and other location data.
