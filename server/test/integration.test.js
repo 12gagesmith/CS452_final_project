@@ -129,6 +129,35 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
       }
     });
 
+    it('walks through a room only when it\'s a stop', async () => {
+      // Inside a transaction that's rolled back, give JKB 3108 a second door, so that it joins
+      // JKB 3106 and 1129 with two 1 m edges: a shortcut far shorter than the real way.
+      const client = await pool.connect();
+      try {
+        await client.query('begin');
+        const inTransaction = createApp({ db: client, limits: { rooms: 1000, route: 1000 } });
+        const meters = async (...rooms) => {
+          const res = await request(inTransaction).post('/api/route')
+            .send({ room_ids: rooms.map((r) => id[r]), avoid_stairs: false, day_of_week: 1, time: '10:00' });
+          expect(res.status).toBe(200);
+          expect(res.body.failed_legs).toEqual([]);
+          return res.body.legs.map((l) => l.distance_m);
+        };
+        const before = await meters('JKB 3106', 'JKB 1129');
+        await client.query(`
+          insert into edges (source, target, cost, reverse_cost, edge_type, accessible)
+          select r.node_id, via.node_id, 1, 1, 'elevator', true
+          from rooms r, rooms via
+          where r.room_id = any($1::int[]) and via.room_id = $2`, [[id['JKB 3106'], id['JKB 1129']], id['JKB 3108']]);
+
+        expect(await meters('JKB 3106', 'JKB 1129')).toEqual(before);
+        expect(await meters('JKB 3106', 'JKB 3108', 'JKB 1129')).toEqual([1, 1]);
+      } finally {
+        await client.query('rollback');
+        client.release();
+      }
+    });
+
     it('routes every leg of a multi-stop trip, with each leg\'s features tagged', async () => {
       const res = await route(['JKB 3106', 'JKB 1129', 'JKB 4057']);
       expect(res.body.legs.map((l) => [l.from, l.to])).toEqual([['JKB 3106', 'JKB 1129'], ['JKB 1129', 'JKB 4057']]);
@@ -198,6 +227,18 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
         select count(distinct component)::int as groups
         from pgr_connectedComponents('select edge_id as id, source, target, cost, reverse_cost from edges')`);
       expect(rows[0].groups).toBe(1);
+    });
+
+    it('gives every room a way in that isn\'t through another room', async () => {
+      // Routes only enter rooms that are stops, so a room behind another room would be cut off.
+      const { rows } = await pool.query(`
+        select b.code || ' ' || r.room_number as room
+        from rooms r join buildings b using (building_id)
+        where not exists (
+          select 1 from edges e
+          where r.node_id in (e.source, e.target)
+            and case when e.source = r.node_id then e.target else e.source end not in (select node_id from rooms))`);
+      expect(rows).toEqual([]);
     });
   });
 

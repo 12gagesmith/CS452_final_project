@@ -356,8 +356,13 @@ SELECT r.path_id::int, r.start_vid::int, r.end_vid::int, r.node::int, r.edge::in
        n.node_type, n.floor_id, f.level, b.code AS building, e.edge_type,
        ST_AsGeoJSON(CASE WHEN e.source = r.node THEN e.geom ELSE ST_Reverse(e.geom) END, 7)::json AS geometry
 FROM pgr_dijkstraVia(
-       format('SELECT * FROM routable_edges(%L, %L, %L)',
-              $1::boolean, $2::smallint, $3::time),   -- avoid_stairs, day, time
+       format('
+         WITH other_rooms AS (SELECT node_id FROM rooms WHERE node_id <> ALL(%4$L::int[]))
+         SELECT e.* FROM routable_edges(%1$L, %2$L, %3$L) e
+         WHERE e.source NOT IN (SELECT node_id FROM other_rooms)
+           AND e.target NOT IN (SELECT node_id FROM other_rooms)',
+              $1::boolean, $2::smallint, $3::time,    -- avoid_stairs, day, time
+              $4::int[]),       -- the stops again: the only rooms a route may enter
        $4::int[]                -- door node_ids of the stops, in order
      ) r
 JOIN nodes n          ON n.node_id = r.node
@@ -367,11 +372,12 @@ LEFT JOIN edges e     ON e.edge_id = r.edge
 ORDER BY r.seq;
 ```
 
+- **A route only enters rooms that are its stops.** A room with a door on each of two hallways joins them at its dot, so without this a route could cut through a class (TMCB 203 and JKB 2105 both did). The edge query leaves out every edge that touches any other room. A room that is a stop can still be walked through on another leg of the same trip.
 - **User input stays parameterized.** `$1`–`$4` are query parameters, and `format(%L)` quotes them safely inside the edge query's text.
 - **Each row is one node on the path, plus the edge from it to the next row's node.** So an edge's two floors are this row's and the next row's, and the node's building names the entrance in "Enter TMCB".
 - **pgRouting's IDs are `bigint`,** which node-postgres returns as strings. They're cast to `int` so they compare equal to `node_id`s.
 - **Lines point the way the student walks.** An edge walked from target to source has its line reversed.
-- **A 10-stop route takes about 0.15 s** on `campus-dev`, well under the 1 s target.
+- **A 10-stop route takes about 0.25 s** on `campus-dev`, well under the 1 s target.
 - **`pgr_dijkstraVia` is marked "proposed" in pgRouting,** but it works on Supabase's pgRouting 3.4.1. If a later version drops it, call `pgr_dijkstra` once for each pair of consecutive stops.
 
 **Legs.** By default (`strict := false`), `pgr_dijkstraVia` silently skips a leg it can't route, and still returns the legs after it.
@@ -568,7 +574,7 @@ This is the biggest time cost in the project. Map only **2–4 buildings** indoo
    - `server/seed/buildGraph.js` turns the GeoJSON into nodes, edges and rooms. It rounds coordinates to 7 decimal places (about 1 cm) and makes a node of every vertex that ends a line, is shared by two lines in the same space (outdoors, or one floor), or has a point on it. It then splits the lines at those nodes. It has no database access, so it's unit-tested, and it stops with a list of every problem it finds, such as a point that isn't on a vertex or a room on two doors.
    - `server/scripts/seed.js` upserts buildings and floors, and replaces `building_hours` from `data/building_hours.csv`, entered by hand from BYU's published hours. It inserts the new nodes and edges beside the old ones, setting `cost` as described in [§6](#6-routing).
    - It **upserts rooms by building and room number**, pointing them at the new door nodes, so each room keeps its `room_id` and saved plans survive a reseed. Then it joins the entrances (step 3) and deletes the old nodes, whose edges go with them. If a saved plan uses a room that's no longer in the data, that delete fails and the whole seed rolls back.
-5. **Check.** `npm run check-graph` runs `pgr_connectedComponents` and lists the nodes in any smaller group, such as a hallway that isn't connected to anything. It also flags entrance connectors longer than 20 m or sharing a walkway point, and lists rooms that only stairs reach. Fix problems before testing routes.
+5. **Check.** `npm run check-graph` runs `pgr_connectedComponents` and lists the nodes in any smaller group, such as a hallway that isn't connected to anything. It also flags entrance connectors longer than 20 m or sharing a walkway point, lists rooms that only stairs reach, and flags any room whose only way in is through another room, since routes don't walk through rooms ([§6](#6-routing)). Fix problems before testing routes.
 6. **Keep it reproducible.** Put the schema in Supabase CLI migrations (`supabase/migrations/`) and the seed data in the repo, so the database can be rebuilt from scratch.
 
 ---
@@ -669,6 +675,7 @@ A domain name is optional and costs about $12/year. Avoid tile providers that ch
 - **Room lookup:** valid, badly formatted and not-found rooms; lowercase input with no space (`jkb3106`).
 - **Routes:** same floor, different floors, and different buildings (which goes outdoors).
 - **Avoid stairs:** the route uses elevators. A stop that only stairs can reach shows up in `failed_legs` with a clear reason.
+- **Rooms aren't shortcuts:** a route never passes through a room that isn't one of its stops, and every room has a way in that isn't through another room.
 - **Building hours:**
   - on a Sunday, a route with no day or time given lists the closed buildings in `failed_legs` instead of returning nothing
   - the same route on Monday (`day_of_week = 1`) at `10:00` succeeds

@@ -73,6 +73,31 @@ async function entranceConnectors(client) {
   return problems;
 }
 
+async function roomsBehindRooms(client) {
+  // A route only enters rooms that are its stops (spec §6), so a room whose only way in is
+  // through another room's dot can't be routed to. Take every room out of the graph: each
+  // room must still have a line to the biggest group that's left.
+  const { rows } = await client.query(`
+    with c as (select node, component from pgr_connectedComponents($1::text
+           || ' where source not in (select node_id from rooms) and target not in (select node_id from rooms)')),
+         main as (select component from c group by component order by count(*) desc limit 1)
+    select b.code, f.level, string_agg(r.room_number, ' ' order by r.room_number) as rooms, count(*)::int as n
+    from rooms r
+    join floors f on f.floor_id = r.floor_id
+    join buildings b on b.building_id = r.building_id
+    where not exists (
+      select 1 from edges e
+      join c on c.node = case when e.source = r.node_id then e.target else e.source end
+      where r.node_id in (e.source, e.target) and c.component = (select component from main))
+    group by b.code, f.level
+    order by b.code, f.level`, [ALL_EDGES]);
+  const n = rows.reduce((sum, r) => sum + r.n, 0);
+  console.log(n ? `Rooms only reached through another room: ${n}. Start their doorway lines at the hallway, not at the other room's dot.`
+    : 'Every room can be reached without walking through another room.');
+  for (const r of rows) console.log(`  ${r.code} level ${r.level}: ${r.rooms}`);
+  return n;
+}
+
 async function stepFreeRooms(client) {
   // Rooms outside the biggest group of accessible edges can only be reached by stairs or steps.
   // That can be true of a real building, so it's reported, not counted as an error.
@@ -96,7 +121,7 @@ async function main() {
   const client = await pool.connect();
   try {
     await client.query('set search_path = public, extensions');  // pgRouting and PostGIS live in extensions
-    const problems = (await connectedGroups(client)) + (await entranceConnectors(client));
+    const problems = (await connectedGroups(client)) + (await entranceConnectors(client)) + (await roomsBehindRooms(client));
     await stepFreeRooms(client);
     console.log(problems ? `\n${problems} problem(s). Fix them in QGIS, then reseed.` : '\nThe graph looks good.');
     if (problems) process.exitCode = 1;
