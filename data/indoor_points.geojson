@@ -158,6 +158,15 @@
 {"type":"Feature","properties":{"building":"TMCB","level":2,"type":"stairs","room":null,"shaft":"S3"},"geometry":{"type":"Point","coordinates":[-111.651043775807594,40.249275014349607]}},
 {"type":"Feature","properties":{"building":"TMCB","level":2,"type":"stairs","room":null,"shaft":"S5"},"geometry":{"type":"Point","coordinates":[-111.651439496390367,40.249342832438124]}},
 {"type":"Feature","properties":{"building":"TMCB","level":2,"type":"stairs","room":null,"shaft":"S4"},"geometry":{"type":"Point","coordinates":[-111.651253597183228,40.249328358059124]}},
-{"type":"Feature","properties":{"building":"TMCB","level":2,"type":"elevator","room":null,"shaft":"E1"},"geometry":{"type":"Point","coordinates":[-111.65125679234167,40.249308268396355]}}
+{"type":"Feature","properties":{"building":"TMCB","level":2,"type":"elevator","room":null,"shaft":"E1"},"geometry":{"type":"Point","coordinates":[-111.65125679234167,40.249308268396355]}},
+{"type":"Feature","properties":{"building":"TMCB","level":3,"type":"stairs","room":null,"shaft":"S5"},"geometry":{"type":"Point","coordinates":[-111.6514431426,40.2493423105]}},
+{"type":"Feature","properties":{"building":"TMCB","level":3,"type":"stairs","room":null,"shaft":"S4"},"geometry":{"type":"Point","coordinates":[-111.6512523067,40.2493295307]}},
+{"type":"Feature","properties":{"building":"TMCB","level":3,"type":"stairs","room":null,"shaft":"S3"},"geometry":{"type":"Point","coordinates":[-111.6510448693,40.2492746378]}},
+{"type":"Feature","properties":{"building":"TMCB","level":3,"type":"stairs","room":null,"shaft":"S2"},"geometry":{"type":"Point","coordinates":[-111.6504494449,40.2492778578]}},
+{"type":"Feature","properties":{"building":"TMCB","level":3,"type":"elevator","room":null,"shaft":"E1"},"geometry":{"type":"Point","coordinates":[-111.651257319,40.2493128527]}},
+{"type":"Feature","properties":{"building":"TMCB","level":3,"type":"door","room":"3346","shaft":null},"geometry":{"type":"Point","coordinates":[-111.6515277355,40.249343004]}},
+{"type":"Feature","properties":{"building":"TMCB","level":3,"type":"door","room":"3350","shaft":null},"geometry":{"type":"Point","coordinates":[-111.6515256944,40.2492820128]}},
+{"type":"Feature","properties":{"building":"TMCB","level":3,"type":"door","room":"335","shaft":null},"geometry":{"type":"Point","coordinates":[-111.6509984658,40.2492045251]}},
+{"type":"Feature","properties":{"building":"TMCB","level":3,"type":"door","room":"301","shaft":null},"geometry":{"type":"Point","coordinates":[-111.6505702869,40.2492722167]}}
 ]
 }
