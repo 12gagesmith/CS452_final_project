@@ -496,3 +496,4 @@ This plan adds to or changes the spec in the places below. They're accepted, but
 - [x] **16. An elevator costs a 50 m wait once a ride plus 5 m a floor,** instead of 30 m a floor. Each stop gets a car node; getting in and out cost 25 m each (§5, §6, §10).
 - [x] **17. A basement is level -1, not 0,** and shows as `B` on the floor switcher, "Basement" to screen readers, and "the basement" in directions (§2, §5, §6, §10).
 - [x] **18. A route only enters rooms that are its stops,** so a room with two doors isn't a shortcut between hallways. The filter is in the route query, so it needs no migration, and `check-graph` flags a room that's only reached through another room (§6, §10, §13).
+- [x] **19. Clicking a step bolds only that step's part of the route,** and moves the map to it, so a route that doubles back doesn't look like a fork. Each route feature gains a `step`, the index of the step that walks it (§2, §6, §7).

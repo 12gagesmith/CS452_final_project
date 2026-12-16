@@ -28,6 +28,8 @@ describe('directionsFor', () => {
   test('groups the steps under their legs', () => {
     const { legs } = directionsFor({ legs: [leg1, leg2], failed_legs: [], steps });
     expect(legs.map((l) => l.steps.length)).toEqual([3, 2]);
+    // Each step keeps its index in the whole list, since the route's lines name it by that.
+    expect(legs[1].steps.map((s) => s.index)).toEqual([3, 4]);
     expect(legs[1]).toMatchObject({ leg: 2, from: 'JKB 1102', to: 'JKB 2110', meters: 78, minutes: 1, failed: null });
   });
 

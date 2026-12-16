@@ -1,12 +1,12 @@
 // The map (spec §9). OpenFreeMap's "liberty" style draws the base map with no API key,
 // and brings its own attribution. On top, in drawing order: the floor plans for the current
-// level, the route (other floors faded, then this floor and outdoors), and the stop markers.
+// level, the route (the faded parts, then the bold ones on top), and the stop markers.
 import { setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { useMemo } from 'react';
 import Map, { Layer, Marker, Source } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { splitByLevel } from '../lib/route.js';
+import { splitRoute } from '../lib/route.js';
 import { markersFor } from '../lib/stops.js';
 
 // MapLibre 6 looks for its worker file next to its own script, but Vite moves that script
@@ -24,12 +24,13 @@ const ROUND = { 'line-cap': 'round', 'line-join': 'round' };  // smooth corners 
  * @param floorPlans  one FeatureCollection with every floor of the stops' buildings
  * @param level  the floor being shown, or null before any room is found
  * @param route  the route's FeatureCollection, or null with fewer than 2 stops
+ * @param step  the only step to draw in bold, or null for every step on this floor
  * @param stops  the rooms, in order
  */
-export default function MapView({ ref, floorPlans, level, route, stops }) {
+export default function MapView({ ref, floorPlans, level, route, step, stops }) {
   // MapLibre's filter syntax: keep features whose "level" property equals the current level.
   const onLevel = ['==', ['get', 'level'], level];
-  const split = useMemo(() => route && splitByLevel(route, level), [route, level]);
+  const split = useMemo(() => route && splitRoute(route, level, step), [route, level, step]);
   const markers = useMemo(() => markersFor(stops), [stops]);
 
   return (
@@ -42,12 +43,12 @@ export default function MapView({ ref, floorPlans, level, route, stops }) {
 
       {split && (
         <>
-          <Source id="route-elsewhere" type="geojson" data={split.elsewhere}>
-            <Layer id="route-elsewhere" type="line" layout={ROUND}
+          <Source id="route-faded" type="geojson" data={split.faded}>
+            <Layer id="route-faded" type="line" layout={ROUND}
               paint={{ 'line-color': ROUTE_COLOR, 'line-width': 3, 'line-opacity': 0.3 }} />
           </Source>
-          <Source id="route-here" type="geojson" data={split.here}>
-            <Layer id="route-here" type="line" layout={ROUND}
+          <Source id="route-bold" type="geojson" data={split.bold}>
+            <Layer id="route-bold" type="line" layout={ROUND}
               paint={{ 'line-color': ROUTE_COLOR, 'line-width': 5 }} />
           </Source>
         </>

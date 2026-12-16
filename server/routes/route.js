@@ -4,7 +4,7 @@
 import express from 'express';
 import { buildSteps } from '../lib/directions.js';
 import { AppError } from '../lib/errors.js';
-import { failureReason, label, shapeRoute } from '../lib/routing.js';
+import { failureReason, label, routeLines, shapeRoute } from '../lib/routing.js';
 import { validateRouteRequest } from '../lib/validate.js';
 
 // Steps 2–3: the stops, plus the trip's day and time. A missing day or time is filled in
@@ -78,7 +78,7 @@ export function routeRouter({ db }) {
     // 4–5. Route through every stop's door in one call, then shape the result.
     const stopNodes = stops.map((s) => s.node_id);
     const { rows } = await db.query(ROUTE_SQL, [trip.avoid_stairs, trip.day_of_week, trip.time, stopNodes]);
-    const { matched, legs, route, failedLegs } = shapeRoute(stops, rows);
+    const { matched, legs, failedLegs } = shapeRoute(stops, rows);
 
     // 6. A reason for each failed leg. Usually there are none, so this costs nothing.
     const failed_legs = [];
@@ -88,8 +88,9 @@ export function routeRouter({ db }) {
       failed_legs.push({ leg: leg.leg, from: label(leg.from), to: label(leg.to), ...failureReason(leg, { routesWithStairs }) });
     }
 
-    // 7. Directions, and the response.
-    res.json({ trip, route, legs, steps: buildSteps(matched), failed_legs });
+    // 7. Directions, the lines to draw, each tagged with its step, and the response.
+    const { steps, stepOf } = buildSteps(matched);
+    res.json({ trip, route: routeLines(matched, stepOf), legs, steps, failed_legs });
   });
 
   return router;

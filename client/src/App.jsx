@@ -11,7 +11,7 @@ import TripOptions from './components/TripOptions.jsx';
 import { getBuildings, getFloorPlans, getRoute } from './lib/api.js';
 import { levelsOf, mergeFloorPlans } from './lib/floors.js';
 import { routeSummary } from './lib/directions.js';
-import { boundsOf } from './lib/route.js';
+import { boundsOf, splitRoute, viewOfStep } from './lib/route.js';
 import { useAuth } from './lib/auth.js';
 import { useFocusLater } from './lib/focus.js';
 import { fromPlan, tripForPlan } from './lib/plans.js';
@@ -20,7 +20,7 @@ import { provoNow, tripFields } from './lib/trip.js';
 import './App.css';
 
 const ROOM_ZOOM = 19;  // close enough to see the rooms of one building
-const FIT = { padding: 48, maxZoom: ROOM_ZOOM };  // room around a route when the map fits it
+const FIT = { padding: 48, maxZoom: ROOM_ZOOM };  // room around a route, or one step of it, when the map fits it
 
 export default function App() {
   const [stops, setStops] = useState([]);    // rooms from /api/rooms, each with a unique key
@@ -98,6 +98,28 @@ export default function App() {
   const routing = request !== null && answer.request !== request;  // waiting for an answer
   const route = request ? answer.data : null;  // while waiting, the old route stays drawn
   const routeError = request && answer.request === request ? answer.error : null;
+
+  // The step clicked in the directions, kept with the answer it's from. A new answer has
+  // different steps, so it doesn't match, and the map goes back to the whole route.
+  const [picked, setPicked] = useState({ answer: null, index: null });
+  const pickedStep = route && picked.answer === route ? picked.index : null;
+
+  /**
+   * A step was clicked: show only its part of the route, or the whole route if it was already
+   * showing. Either way the map moves to fit it, since it may be off the screen.
+   */
+  function handleStep(index) {
+    const view = viewOfStep(route, index);
+    // After a look at another floor, clicking the same step goes back to its floor first.
+    const showing = index === pickedStep && level === view.level;
+    setPicked({ answer: route, index: showing ? null : index });
+    setLevel(view.level);
+    const bounds = showing
+      ? boundsOf(route.route, stops)
+      : boundsOf(splitRoute(route.route, view.level, view.step).bold, []);
+    // No bounds: a room behind the same door as the last one, so there's nowhere to move.
+    if (bounds) mapRef.current?.fitBounds(bounds, FIT);
+  }
 
   /** Try again: forget the failed answer, so it reads "Finding a route…", and resend. */
   function retry() {
@@ -181,10 +203,11 @@ export default function App() {
         </p>
         {/* Outside the live region, so screen readers announce the message, not the button. */}
         {routeError && <button type="button" className="retry" onClick={retry}>Try again</button>}
-        {route && <Directions answer={route} onStep={setLevel} />}
+        {route && <Directions answer={route} picked={pickedStep} level={level} onStep={handleStep} />}
       </main>
       <div className="map">
-        <MapView ref={mapRef} floorPlans={floorPlans} level={level} route={route?.route ?? null} stops={stops} />
+        <MapView ref={mapRef} floorPlans={floorPlans} level={level} route={route?.route ?? null}
+          step={pickedStep === null ? null : viewOfStep(route, pickedStep).step} stops={stops} />
         <FloorSwitcher levels={levels} level={level} onChange={setLevel} />
       </div>
     </div>

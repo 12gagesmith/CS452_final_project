@@ -162,6 +162,11 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
       const res = await route(['JKB 3106', 'JKB 1129', 'JKB 4057']);
       expect(res.body.legs.map((l) => [l.from, l.to])).toEqual([['JKB 3106', 'JKB 1129'], ['JKB 1129', 'JKB 4057']]);
       expect(new Set(res.body.route.features.map((f) => f.properties.leg))).toEqual(new Set([1, 2]));
+      // Each line's step is one of its own leg's, and the steps come in walking order.
+      const { steps, route: { features } } = res.body;
+      expect(features.every((f) => steps[f.properties.step].leg === f.properties.leg)).toBe(true);
+      const order = features.map((f) => f.properties.step);
+      expect(order).toEqual(order.toSorted((x, y) => x - y));
       expect(texts(res).at(-1)).toBe('Arrive at JKB 4057.');
     });
 

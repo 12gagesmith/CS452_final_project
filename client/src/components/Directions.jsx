@@ -1,8 +1,10 @@
 // The route as text (spec §1: directions are also text, for screen readers). A total, then a
-// heading per leg with its steps under it. Clicking a step shows its floor on the map.
+// heading per leg with its steps under it. Clicking a step shows its floor and moves the
+// map to its part of the route, the only part in bold. Clicking it again shows the whole route.
 // A leg that couldn't be routed sits in its place, with the server's reason in red.
 import { directionsFor, feet } from '../lib/directions.js';
 import { floorName } from '../lib/floors.js';
+import { viewOfStep } from '../lib/route.js';
 import { plannedFor } from '../lib/trip.js';
 
 // Separators drawn as symbols, which screen readers would read out as "right arrow" or
@@ -13,10 +15,18 @@ const Stats = ({ meters, minutes }) => <>{feet(meters)}<Dot />{minutes} min</>;
 
 /**
  * @param answer  POST /api/route's answer
- * @param onStep  called with a step's level when it's clicked
+ * @param picked  the index of the step the map is showing, or null for the whole route
+ * @param level  the floor being shown
+ * @param onStep  called with a step's index when it's clicked
  */
-export default function Directions({ answer, onStep }) {
+export default function Directions({ answer, picked, level, onStep }) {
   const { total, legs } = directionsFor(answer);
+  // What clicking a step will do, as its tooltip. The same choice as App's handleStep.
+  const tooltip = (index) => {
+    const view = viewOfStep(answer, index);
+    if (index === picked && level === view.level) return 'Show the whole route';
+    return `Show this step on ${floorName(view.level).toLowerCase()}`;
+  };
 
   return (
     <section className="directions" aria-labelledby="directions-heading">
@@ -37,11 +47,12 @@ export default function Directions({ answer, onStep }) {
             <p className="warning"><span aria-hidden="true">⚠ </span>{leg.failed}</p>
           ) : (
             <ol className="steps">
-              {/* The steps never change order, so their position is a safe key. A leg can
+              {/* The steps never change order, so their index is a safe key. A leg can
                   repeat a step's text, such as two flights to the same floor. */}
-              {leg.steps.map((step, i) => (
-                <li key={i}>
-                  <button type="button" className="step" title={`Show ${floorName(step.level).toLowerCase()}`} onClick={() => onStep(step.level)}>
+              {leg.steps.map((step) => (
+                <li key={step.index}>
+                  <button type="button" className="step" aria-pressed={step.index === picked}
+                    title={tooltip(step.index)} onClick={() => onStep(step.index)}>
                     {step.text}
                   </button>
                 </li>

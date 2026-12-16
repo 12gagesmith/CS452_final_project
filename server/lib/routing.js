@@ -59,32 +59,39 @@ function summary({ leg, from, to, rows }) {
   };
 }
 
-// One LineString per edge that has a line to draw. Stair and elevator edges have none.
-// level is set only when both ends are on the same floor, so the map shows the edge with
-// that floor. Outdoor edges, entrance connectors and ramps between floors get null, and
-// are drawn whichever floor is showing (BUILD_PLAN.md, change 9).
-function features({ leg, rows }) {
-  const out = [];
-  for (let k = 0; k < rows.length - 1; k++) {
-    const here = rows[k], next = rows[k + 1];
-    if (!here.geometry) continue;
-    const level = here.floor_id !== null && here.floor_id === next.floor_id ? here.level : null;
-    out.push({ type: 'Feature', properties: { leg, level, edge_type: here.edge_type }, geometry: here.geometry });
+/**
+ * The route to draw: one LineString per edge that has a line. Stair and elevator edges have none.
+ * - level is set only when both ends are on the same floor, so the map shows the edge with
+ *   that floor. Outdoor edges, entrance connectors and ramps between floors get null, and
+ *   are drawn whichever floor is showing (BUILD_PLAN.md, change 9).
+ * - step is the index of the step that walks the edge, so the map can pick out one step.
+ * @param matched  from shapeRoute
+ * @param stepOf  from buildSteps (directions.js)
+ */
+export function routeLines(matched, stepOf) {
+  const features = [];
+  for (const { leg, rows } of matched) {
+    if (!rows) continue;  // a failed leg
+    for (let k = 0; k < rows.length - 1; k++) {
+      const here = rows[k], next = rows[k + 1];
+      if (!here.geometry) continue;
+      const level = here.floor_id !== null && here.floor_id === next.floor_id ? here.level : null;
+      const properties = { leg, step: stepOf.get(here), level, edge_type: here.edge_type };
+      features.push({ type: 'Feature', properties, geometry: here.geometry });
+    }
   }
-  return out;
+  return { type: 'FeatureCollection', features };
 }
 
 /**
- * @returns {{ matched, legs, route, failedLegs }}  matched feeds buildSteps (directions.js);
- *   failedLegs still need a reason from failureReason
+ * @returns {{ matched, legs, failedLegs }}  matched feeds buildSteps (directions.js), then
+ *   routeLines; failedLegs still need a reason from failureReason
  */
 export function shapeRoute(stops, rows) {
   const matched = matchLegs(stops, rows);
-  const found = matched.filter((m) => m.rows);
   return {
     matched,
-    legs: found.map(summary),
-    route: { type: 'FeatureCollection', features: found.flatMap(features) },
+    legs: matched.filter((m) => m.rows).map(summary),
     failedLegs: matched.filter((m) => !m.rows),
   };
 }

@@ -3,7 +3,7 @@ import { buildSteps, floorName } from '../lib/directions.js';
 import { matchLegs } from '../lib/routing.js';
 import { JKB, OUT, path, stop, TMCB } from './fakeRoute.js';
 
-const stepsFor = (stops, rows) => buildSteps(matchLegs(stops, rows)).map((s) => `${s.leg} L${s.level} ${s.text}`);
+const stepsFor = (stops, rows) => buildSteps(matchLegs(stops, rows)).steps.map((s) => `${s.leg} L${s.level} ${s.text}`);
 const a = stop('3106', 1), b = stop('3108', 2), c = stop('1129', 3);
 
 describe('buildSteps', () => {

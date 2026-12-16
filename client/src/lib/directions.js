@@ -18,14 +18,16 @@ export function feet(meters) {
  *     the label says how many it counts, such as "Total for 2 of 3 legs".
  *   legs: in trip order, each { leg, from, to, meters, minutes, steps, failed }. A leg
  *     that routed has its steps and failed = null; a failed one has failed = the server's
- *     message, such as "JKB is closed at that time.", and no steps.
+ *     message, such as "JKB is closed at that time.", and no steps. Each step also gets its
+ *     index in the answer's steps, which is how the route's lines name it.
  */
 export function directionsFor({ legs, failed_legs, steps }) {
+  const numbered = steps.map((step, index) => ({ ...step, index }));
   const routed = legs.map(({ leg, from, to, distance_m, minutes }) => ({
     leg, from, to,
     meters: distance_m,
     minutes,
-    steps: steps.filter((s) => s.leg === leg),
+    steps: numbered.filter((s) => s.leg === leg),
     failed: null,
   }));
   const failed = failed_legs.map(({ leg, from, to, message }) => ({

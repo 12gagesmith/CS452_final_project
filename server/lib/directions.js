@@ -1,6 +1,7 @@
 // Turn-by-turn steps for a route (spec §6, BUILD_PLAN.md Phase 3, step 7). Pure, like
 // routing.js, and reads the legs matchLegs made. Each step is { text, leg, level }, so the
 // UI can switch to that floor when a step is clicked. level is where you are after the step.
+// It also says which step walks each edge, so the map can show one step's part of the route.
 import { label } from './routing.js';
 
 const FLOOR_CHANGES = new Set(['stairs', 'elevator', 'ramp']);
@@ -16,9 +17,15 @@ export function floorName(level) {
 }
 const isOutdoors = (row) => row !== undefined && row.floor_id === null;
 
-/** @param {{ leg, from, to, rows }[]} matched  from matchLegs; rows is null for a failed leg */
+/**
+ * @param {{ leg, from, to, rows }[]} matched  from matchLegs; rows is null for a failed leg
+ * @returns {{ steps, stepOf }}  stepOf is a Map from a row to the index in steps of the step
+ *   that walks its edge. A step's edges are the way to what it says: "Exit JKB" is the walk
+ *   to that entrance, and "Take the stairs to floor 1" the walk to the stairs, then the stairs.
+ */
 export function buildSteps(matched) {
   const steps = [];
+  const stepOf = new Map();
   matched.forEach((m, i) => {
     if (!m.rows) return;  // a failed leg is listed in failed_legs instead
     const add = (text, level) => steps.push({ text, leg: m.leg, level });
@@ -35,6 +42,10 @@ export function buildSteps(matched) {
         if (isOutdoors(next) && !isOutdoors(prev)) add(`Exit ${row.building}.`, row.level);
       }
 
+      // This row's edge leads to whichever step is added next: the floor change below if its
+      // run ends here, or else a later one. Every leg ends with "Arrive", so there always is one.
+      if (next) stepOf.set(row, steps.length);
+
       // A run of stair, elevator or ramp edges of one type is one step, named for the floor
       // where the run ends. So stairs from 1 to 3 say "to floor 3", not "to 2", then "to 3".
       if (next && FLOOR_CHANGES.has(row.edge_type) && next.edge_type !== row.edge_type) {
@@ -44,5 +55,5 @@ export function buildSteps(matched) {
 
     add(`Arrive at ${label(m.to)}.`, m.to.level);
   });
-  return steps;
+  return { steps, stepOf };
 }

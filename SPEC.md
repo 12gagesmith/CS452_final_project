@@ -80,13 +80,17 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
   - When a route arrives, screen readers hear "Route ready: 560 ft, 2 min.", "Route ready, but 1 leg couldn't be routed." or "No route: every leg failed. See the directions." This text is hidden from sight, since the route itself shows.
 - **Floors.** A floor switcher floats in the map's top-right corner: a button for each level in the loaded floor plans, highest at the top, with the shown floor marked `aria-pressed`. The floor stays put when a route arrives.
   - A basement's button says `B` (and `B2` for the one below), and screen readers hear "Basement" ("Basement 2").
-  - The route on the shown floor and outdoors (`level` null) is drawn solid. Other floors' parts are drawn faded.
+  - The route on the shown floor and outdoors (`level` null) is drawn solid. Other floors' parts are drawn faded. While a step of the directions is picked, only that step's part is solid.
   - Stop markers carry the list's numbers ("1, 3" for a room visited twice) and are dimmed on other floors.
 - **Directions.** First "Planned for Monday at 9:41 AM, avoiding stairs", from the answer's `trip`, so the server's "now" shows. Then a total, and a heading for each leg with its distance and minutes, over an `<ol>` of its steps.
   - Distances are in feet, to the nearest 10. They count stairs and elevators by their fixed costs ([§6](#6-routing)), so they're estimates.
   - The total adds up the legs' figures. With failed legs it says how many it counts ("Total for 2 of 3 legs"). A one-leg route has no total.
   - A failed leg sits in its place, with the server's message in red.
-  - Clicking a step shows its floor.
+  - Clicking a step picks it: the map shows its floor and draws only its part of the route solid, so a route that doubles back doesn't look like a fork. The picked step is highlighted in the route's color and marked `aria-pressed`.
+    - A step's part is the way to what it says. "Exit JKB" is the walk to that entrance. "Take the stairs to floor 1" is the walk to the stairs, so it shows the floor they're taken from.
+    - "Start at …" has nothing to walk, so it shows the next step's part: the way to set off.
+    - The map moves to fit the step's part, no closer than zoom 19. A step with no part to show, such as arriving at a room behind the same door as the last one, doesn't move it.
+    - Clicking the picked step again shows the whole route and fits the map to it. A new route arriving also goes back to the whole route. Changing floors keeps the step picked, and clicking it then goes back to its floor.
   - Screen readers hear "to" and commas instead of "→" and "·".
 - **Trip options.** "When" reads "Now", then Sunday to Saturday.
   - Picking a day shows a time box, filled in with the current Provo time (`America/Denver`, whatever the device's time zone).
@@ -384,7 +388,7 @@ ORDER BY r.seq;
 - **Match the legs by their stops.** With n stops, the request expects n − 1 `(start_vid, end_vid)` pairs. Match each pair, in order, to the paths in the result by their start and end nodes, never by `path_id`. A pair with no path is a failed leg.
 - **Two rooms behind one door** (rooms in a suite) share a node. pgRouting skips that pair too, so it's a 0 m leg whose only step is "Arrive at …".
 - **Each leg** that routed is `{ leg, from, to, distance_m, minutes }`. `distance_m` is the path's `agg_cost`, which counts stairs and elevators by their fixed costs (their time as walking distance), so `minutes` at 80 m a minute comes out about right.
-- **Route features.** One LineString per edge that has a line, with `{ leg, level, edge_type }`. `level` is set only when both ends of the edge are on the same floor, so the map shows the edge with that floor. Outdoor edges, entrance connectors and ramps between floors get `null`, and are drawn whichever floor is showing. Stair and elevator edges have no line.
+- **Route features.** One LineString per edge that has a line, with `{ leg, step, level, edge_type }`. `step` is the index in `steps` of the step that walks the edge. `level` is set only when both ends of the edge are on the same floor, so the map shows the edge with that floor. Outdoor edges, entrance connectors and ramps between floors get `null`, and are drawn whichever floor is showing. Stair and elevator edges have no line.
 
 **Failed legs** still get a 200, and the legs that worked are still drawn. Each one in `failed_legs` gets a reason, checking the cheapest cause first:
 1. `BUILDING_CLOSED`: a stop's building is closed at the trip's time. "JKB is closed at that time."
@@ -396,6 +400,8 @@ ORDER BY r.seq;
 - for a run of `stairs`, `elevator` or `ramp` edges of one type, naming the floor where the run ends ("Take the stairs to floor 1", not "to floor 2", then "to floor 1"; "Take the ramp to floor 4"). Getting in and out of an elevator are `elevator` edges too, so they're part of its one step. A level below ground is named as a basement: "Take the stairs to the basement" for -1, "to basement 2" for -2.
 - at an `entrance` node, "Enter TMCB" if the node before it is outdoors, or "Exit JKB" if the node after it is
 - at each stop ("Arrive at TMCB 1170")
+
+Each edge belongs to the first step added at its end or later: the step it leads to. A leg always ends with "Arrive", so every edge has a step in its own leg.
 
 ---
 
@@ -430,7 +436,7 @@ Rules:
   - Replacing deletes the old stops and inserts the new ones numbered 1 to n. If a `room_id` isn't a room, the foreign key fails, everything rolls back, and the old stops stay. That's a 400 `ROOM_NOT_FOUND`, as in `/api/route`.
 - **Route response** ([§6](#6-routing)):
   - `trip` is `{ day_of_week, time, avoid_stairs }`, the values the route was planned for. When the server fills in the time, the UI can show which one it used.
-  - Each feature in `route` carries `leg`, `level` and `edge_type`, so the map can filter by floor. `level` is null unless both ends of the edge are on the same floor: outdoors, at an entrance, or on a ramp between floors.
+  - Each feature in `route` carries `leg`, `step`, `level` and `edge_type`, so the map can filter by floor and by step. `step` is an index into `steps`. `level` is null unless both ends of the edge are on the same floor: outdoors, at an entrance, or on a ramp between floors.
   - `legs` lists `{ leg, from, to, distance_m, minutes }` for each leg that routed, with rooms named like `"JKB 3106"`.
   - `steps` lists `{ text, leg, level }`.
   - `failed_legs` lists `{ leg, from, to, reason, message }`, where `reason` is `BUILDING_CLOSED`, `STAIRS_ONLY` or `NO_PATH`.

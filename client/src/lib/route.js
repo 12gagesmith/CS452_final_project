@@ -1,22 +1,50 @@
 // Helpers for drawing a POST /api/route response. Pure, so they're tested without a map.
-// Each route feature is a LineString with properties { leg, level, edge_type }. level is
-// null outdoors, at an entrance, or on a ramp between floors (spec §7).
+// Each route feature is a LineString with properties { leg, step, level, edge_type }. step is
+// the index of the step that walks it, and level is null outdoors, at an entrance, or on a
+// ramp between floors (spec §7).
 
 const collection = (features) => ({ type: 'FeatureCollection', features });
 
 /**
- * Splits the route for the floor being shown.
- * @returns {{ here, elsewhere }}  here: this floor's lines plus the null-level ones, which
- *   belong on every floor; elsewhere: the other floors' lines, drawn faded
+ * Splits the route into the lines to draw bold and the lines to draw faded.
+ * @param level  the floor being shown
+ * @param step  bold only this step's lines, or null for every step's
+ * @returns {{ bold, faded }}  bold: this floor's lines plus the null-level ones, which belong
+ *   on every floor; faded: the other floors' lines, and the other steps' if one is picked
  */
-export function splitByLevel(route, level) {
-  const here = [];
-  const elsewhere = [];
+export function splitRoute(route, level, step = null) {
+  const bold = [];
+  const faded = [];
   for (const feature of route.features) {
-    const l = feature.properties.level;
-    (l === null || l === level ? here : elsewhere).push(feature);
+    const p = feature.properties;
+    const onFloor = p.level === null || p.level === level;
+    const inStep = step === null || p.step === step;
+    (onFloor && inStep ? bold : faded).push(feature);
   }
-  return { here: collection(here), elsewhere: collection(elsewhere) };
+  return { bold: collection(bold), faded: collection(faded) };
+}
+
+/**
+ * What the map shows for a step of the directions.
+ * A step's lines are the way to what it says, so "Take the stairs to floor 1" is the walk to
+ * the stairs, on the floor above. A step with nothing to walk, such as "Start at JKB 3106",
+ * shows the next step's lines instead: the way to set off.
+ * @param answer  POST /api/route's answer
+ * @param index  the step's index in answer.steps
+ * @returns {{ step, level }}  the step whose lines to bold, and the floor they're on. Lines
+ *   that are only outdoors have no floor, so that's the floor the step ends on.
+ */
+export function viewOfStep({ route, steps }, index) {
+  const linesOf = (i) => route.features.filter((f) => f.properties.step === i);
+  let step = index;
+  let lines = linesOf(index);
+  // Only within the leg: the next leg's lines would be the way to a different room.
+  if (!lines.length && steps[index + 1]?.leg === steps[index].leg) {
+    step = index + 1;
+    lines = linesOf(step);
+  }
+  const indoors = lines.find((f) => f.properties.level !== null);
+  return { step, level: indoors ? indoors.properties.level : steps[index].level };
 }
 
 /**

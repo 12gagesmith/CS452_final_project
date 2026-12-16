@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { failureReason, matchLegs, shapeRoute } from '../lib/routing.js';
+import { buildSteps } from '../lib/directions.js';
+import { failureReason, matchLegs, routeLines, shapeRoute } from '../lib/routing.js';
 import { JKB, OUT, path, stop, TMCB } from './fakeRoute.js';
 
 const a = stop('3106', 1), b = stop('3108', 2), c = stop('1129', 3), d = stop('1127', 4);
+// The route's lines and steps, put together the way routes/route.js does.
+const draw = (stops, rows) => {
+  const { matched } = shapeRoute(stops, rows);
+  const { steps, stepOf } = buildSteps(matched);
+  return { route: routeLines(matched, stepOf), steps };
+};
 const hall = (from, to, level) => [[from, JKB(level), 'door', 'hallway'], [to, JKB(level), 'door']];
 
 describe('matchLegs', () => {
@@ -47,7 +54,7 @@ describe('shapeRoute', () => {
   ]);
 
   it('draws one feature per edge with a line, tagged with its leg and floor', () => {
-    const { route } = shapeRoute([a, t1170], across);
+    const { route } = draw([a, t1170], across);
     expect(route.features.map((f) => [f.properties.edge_type, f.properties.level])).toEqual([
       ['hallway', 3],
       // the two stair edges have no line
@@ -61,8 +68,42 @@ describe('shapeRoute', () => {
   });
 
   it('gives a ramp between floors no level, so it shows on both', () => {
-    const { route } = shapeRoute([a, stop('4057', 3)], path(1, [[1, JKB(3), 'door', 'ramp'], [2, JKB(4), 'ramp', 'hallway'], [3, JKB(4), 'door']]));
+    const { route } = draw([a, stop('4057', 3)], path(1, [[1, JKB(3), 'door', 'ramp'], [2, JKB(4), 'ramp', 'hallway'], [3, JKB(4), 'door']]));
     expect(route.features.map((f) => [f.properties.edge_type, f.properties.level])).toEqual([['ramp', null], ['hallway', 4]]);
+  });
+
+  // Each line as [the text of the step that walks it, its type, its floor].
+  const walked = ({ route, steps }) =>
+    route.features.map(({ properties: p }) => [steps[p.step].text, p.edge_type, p.level]);
+
+  it('tags each line with the step it leads to', () => {
+    expect(walked(draw([a, t1170], across))).toEqual([
+      ['Take the stairs to floor 1.', 'hallway', 3],  // to the stairs, so on the floor above
+      ['Exit JKB.', 'hallway', 1],
+      ['Enter TMCB.', 'outdoor', null],
+      ['Enter TMCB.', 'outdoor', null],
+      ['Enter TMCB.', 'outdoor', null],
+      ['Arrive at TMCB 1170.', 'hallway', 1],
+    ]);
+  });
+
+  it('gives a ramp\'s own line to the ramp\'s step', () => {
+    const ramp = path(1, [[1, JKB(3), 'door', 'hallway'], [5, JKB(3), 'ramp', 'ramp'], [6, JKB(4), 'ramp', 'hallway'], [3, JKB(4), 'door']]);
+    expect(walked(draw([a, stop('4057', 3)], ramp))).toEqual([
+      ['Take the ramp to floor 4.', 'hallway', 3],
+      ['Take the ramp to floor 4.', 'ramp', null],
+      ['Arrive at JKB 4057.', 'hallway', 4],
+    ]);
+  });
+
+  it('keeps the way into a room and back out of it on different steps', () => {
+    // Out and back along one hallway, with a failed leg after it: the fork this is for.
+    const rows = [...path(1, hall(1, 2, 3)), ...path(2, hall(2, 1, 3)), ...path(4, hall(3, 4, 1))];
+    expect(walked(draw([a, b, a, c, d], rows))).toEqual([
+      ['Arrive at JKB 3108.', 'hallway', 3],
+      ['Arrive at JKB 3106.', 'hallway', 3],
+      ['Arrive at JKB 1127.', 'hallway', 1],
+    ]);
   });
 
   it('sums each leg into meters and minutes at 80 m a minute', () => {
