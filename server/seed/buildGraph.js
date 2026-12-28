@@ -13,7 +13,9 @@ export const BYU_BOUNDS = { minLon: -111.7, maxLon: -111.6, minLat: 40.2, maxLat
 
 const OUTDOORS = 'outdoors';
 const LINE_TYPES = new Set(['hallway', 'doorway', 'steps']);
-const POINT_TYPES = new Set(['door', 'entrance', 'stairs', 'elevator', 'ramp']);
+const POINT_TYPES = new Set(['door', 'restroom', 'entrance', 'stairs', 'elevator', 'ramp']);
+// A point of one of these types is a room's door, and gives the room its room_type (spec §5).
+const ROOM_POINTS = new Map([['door', 'room'], ['restroom', 'restroom']]);
 const SHAFT_TYPES = new Set(['stairs', 'elevator', 'ramp']);
 
 /** Thrown with every problem found, so one run lists everything to fix in QGIS. */
@@ -94,7 +96,7 @@ function keepLargestPiece(lines) {
  *   nodes: { id, building, level, type, lon, lat }; building and level are null outdoors
  *   edges: { source, target, type, accessible, cost, coords }; cost is null when it
  *          should be the length of coords, and coords is null for stairs and elevators
- *   rooms: { building, level, roomNumber, node }
+ *   rooms: { building, level, roomNumber, node, roomType }; roomType is 'room' or 'restroom'
  * @throws {MapDataError} listing every problem, if there are any
  */
 export function buildGraph({ walkways = [], indoorLines = [], indoorPoints = [] }) {
@@ -173,15 +175,17 @@ export function buildGraph({ walkways = [], indoorLines = [], indoorPoints = [] 
     if (!isNearBYU(c)) return problems.push(`${label}: coordinates aren't longitude/latitude near BYU`);
     if (typeof building !== 'string' || !building.trim()) return problems.push(`${label} has no building`);
     if (!Number.isInteger(level)) return problems.push(`${label} has a level that isn't a whole number`);
-    if (!POINT_TYPES.has(type)) return problems.push(`${label} has type "${type}", not door, entrance, stairs, elevator or ramp`);
-    if (type === 'door' && !parseRoomList(room).length) return problems.push(`${label} is a door with no room number`);
+    if (!POINT_TYPES.has(type)) return problems.push(`${label} has type "${type}", not door, restroom, entrance, stairs, elevator or ramp`);
+    if (ROOM_POINTS.has(type) && !parseRoomList(room).length) return problems.push(`${label} is a ${type} with no room number`);
     if (SHAFT_TYPES.has(type) && !(typeof shaft === 'string' && shaft.trim())) return problems.push(`${label} has no shaft ID`);
 
     const coord = [round7(c[0]), round7(c[1])];
     const key = vertexKey(`${building}|${level}`, coord);
     if (!uses.has(key)) return problems.push(`${label} isn't on a vertex of a line on its floor`);
     if (pointAt.has(key)) return problems.push(`${label} is on the same vertex as ${pointAt.get(key).label}`);
-    pointAt.set(key, { building, level, type, room, shaft: shaft?.trim(), coord, key, label });
+    // A restroom's point is its door, like any room's, so its node is a door node.
+    const nodeType = ROOM_POINTS.has(type) ? 'door' : type;
+    pointAt.set(key, { building, level, type, nodeType, room, shaft: shaft?.trim(), coord, key, label });
   });
 
   // 4–5. Split each line at its node vertices; each piece becomes an edge. Points set
@@ -195,7 +199,7 @@ export function buildGraph({ walkways = [], indoorLines = [], indoorPoints = [] 
     if (id === undefined) {
       id = nodes.length;
       const [lon, lat] = line.coords[j];
-      const type = pointAt.get(key)?.type ?? (line.space === OUTDOORS ? 'outdoor' : 'junction');
+      const type = pointAt.get(key)?.nodeType ?? (line.space === OUTDOORS ? 'outdoor' : 'junction');
       nodes.push({ id, building: line.building, level: line.level, type, lon, lat });
       nodeIndex.set(key, id);
     }
@@ -258,16 +262,17 @@ export function buildGraph({ walkways = [], indoorLines = [], indoorPoints = [] 
     }
   }
 
-  // 7. Each door point produces one room per room number. One door per room.
+  // 7. Each door or restroom point produces one room per room number. One door per room.
   const rooms = [];
   const roomDoor = new Map();
   for (const p of pointAt.values()) {
-    if (p.type !== 'door') continue;
+    const roomType = ROOM_POINTS.get(p.type);
+    if (!roomType) continue;
     for (const roomNumber of parseRoomList(p.room)) {
       const k = `${p.building}|${roomNumber}`;
       if (roomDoor.has(k)) { problems.push(`${p.building} ${roomNumber} is on two doors: ${roomDoor.get(k)} and ${where(p.coord)}`); continue; }
       roomDoor.set(k, where(p.coord));
-      rooms.push({ building: p.building, level: p.level, roomNumber, node: nodeIndex.get(p.key) });
+      rooms.push({ building: p.building, level: p.level, roomNumber, node: nodeIndex.get(p.key), roomType });
     }
   }
 

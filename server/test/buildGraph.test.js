@@ -45,8 +45,21 @@ describe('buildGraph', () => {
     expect(door.type).toBe('door');
     expect(g.edges.find((e) => e.target === door.id || e.source === door.id).type).toBe('doorway');
     expect(g.rooms).toEqual([
-      { building: 'JKB', level: 3, roomNumber: '3106', node: door.id },
-      { building: 'JKB', level: 3, roomNumber: '3108A', node: door.id },
+      { building: 'JKB', level: 3, roomNumber: '3106', node: door.id, roomType: 'room' },
+      { building: 'JKB', level: 3, roomNumber: '3108A', node: door.id, roomType: 'room' },
+    ]);
+  });
+
+  it('makes a restroom point a restroom room behind a door node', () => {
+    const g = buildGraph({
+      indoorLines: [hall([p(0, 0), p(1, 0)]), hall([p(1, 0), p(1, 1)], 1, 'doorway'), hall([p(1, 0), p(2, 0)], 1, 'doorway')],
+      indoorPoints: [pt(p(1, 1), 1, 'restroom', { room: '1102' }), pt(p(2, 0), 1, 'door', { room: '1104' })],
+    });
+    const restroom = nodeAt(g, p(1, 1));
+    expect(restroom.type).toBe('door');
+    expect(g.rooms).toEqual([
+      { building: 'JKB', level: 1, roomNumber: '1102', node: restroom.id, roomType: 'restroom' },
+      { building: 'JKB', level: 1, roomNumber: '1104', node: nodeAt(g, p(2, 0)).id, roomType: 'room' },
     ]);
   });
 
@@ -165,6 +178,11 @@ describe('buildGraph', () => {
       indoorPoints: [pt(p(0, 0), 1, 'door', { room: '1101' }), pt(p(1, 0), 1, 'door', { room: '1101' })],
     });
     expect(problems[0]).toMatch(/JKB 1101 is on two doors/);
+  });
+
+  it('throws for a restroom with no room number', () => {
+    const problems = problemsOf({ indoorLines: [hall([p(0, 0), p(1, 0)])], indoorPoints: [pt(p(1, 0), 1, 'restroom')] });
+    expect(problems).toEqual([expect.stringMatching(/^restroom \(JKB level 1\).* is a restroom with no room number$/)]);
   });
 
   it('throws for a shaft that mixes stairs and a ramp', () => {

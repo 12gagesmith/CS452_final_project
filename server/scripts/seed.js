@@ -147,15 +147,17 @@ async function seed(pool, { buildings, floors, hours, graph }) {
       })));
 
     // 3. Rooms by (building, room number), pointing at the new door nodes. xmax = 0 means inserted.
+    //    The type is updated too, so redrawing a door as a restroom keeps the room's room_id.
     const { rows: roomRows } = await q(`
-      insert into rooms (building_id, room_number, floor_id, node_id)
-      select building_id, room_number, floor_id, node_id
-      from jsonb_to_recordset($1::jsonb) as r(building_id int, room_number text, floor_id int, node_id int)
-      on conflict (building_id, room_number) do update set floor_id = excluded.floor_id, node_id = excluded.node_id
+      insert into rooms (building_id, room_number, floor_id, node_id, room_type)
+      select building_id, room_number, floor_id, node_id, room_type
+      from jsonb_to_recordset($1::jsonb) as r(building_id int, room_number text, floor_id int, node_id int, room_type text)
+      on conflict (building_id, room_number) do update
+        set floor_id = excluded.floor_id, node_id = excluded.node_id, room_type = excluded.room_type
       returning (xmax = 0) as inserted`,
       graph.rooms.map((r) => ({
         building_id: buildingId.get(r.building), room_number: r.roomNumber,
-        floor_id: floorOf(r.building, r.level), node_id: nodeId[r.node],
+        floor_id: floorOf(r.building, r.level), node_id: nodeId[r.node], room_type: r.roomType,
       })));
 
     // 4. Join each entrance to its nearest new outdoor node (spec §10, step 3). <-> uses the GiST index.
@@ -215,7 +217,8 @@ async function main() {
     console.log('Seeded:');
     console.log(`  nodes: ${count(graph.nodes, (n) => n.type)}`);
     console.log(`  edges: ${count(graph.edges, (e) => e.type)}, plus ${result.connectors.length} entrance connectors`);
-    console.log(`  rooms: ${inserted} new, ${result.roomRows.length - inserted} kept their room_id, ${result.removedRooms.length} removed`
+    console.log(`  rooms: ${count(graph.rooms, (r) => r.roomType)}`);
+    console.log(`         ${inserted} new, ${result.roomRows.length - inserted} kept their room_id, ${result.removedRooms.length} removed`
       + (result.removedRooms.length ? ` (${result.removedRooms.map((r) => `${r.code} ${r.room_number}`).join(', ')})` : ''));
     console.log(`  replaced ${result.removedNodes} old nodes`);
     console.log('Entrance connectors:');

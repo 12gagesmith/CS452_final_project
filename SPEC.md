@@ -18,7 +18,7 @@ This spec is the source of truth for the design. The [README](README.md) has the
 - **Directions:** the route line, a floor switcher, and short text steps ("Take the stairs to floor 3").
 
 **Out of scope:**
-- Category search (restrooms, study spaces).
+- Category search (restrooms, study spaces). Restrooms are already tagged as a room type ([§5](#5-data-model)), ready for a "nearest restroom" search later.
 - Outdoor areas as stops. Outdoor walkways stay in the routing graph.
 - GPS "you are here." GPS is unreliable indoors.
 - Turn-by-turn navigation.
@@ -161,7 +161,7 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
 | `floors` | One row per floor. `level` is the floor number (3 for `JKB 3106`; -1 for a basement). `plan` is the floor drawing shown when that floor is selected. |
 | `nodes` | Points in the walking graph: hallway junctions, doors, entrances, stairs, elevators (with a car node at each stop, [§6](#6-routing)), the ends of ramps between floors, sidewalk junctions. A NULL `floor_id` means outdoors. |
 | `edges` | Walkable segments between nodes, with the column names pgRouting expects. `accessible = false` marks stairs and steps. |
-| `rooms` | Links `JKB` + `3106` to a floor and to the room's door node, where routes start and end. |
+| `rooms` | Links `JKB` + `3106` to a floor and to the room's door node, where routes start and end. `room_type` is `room`, or `restroom` for a restroom. |
 | `users` | One row per account, linked to Supabase Auth. No password column. `role` is `user` or `editor`. |
 | `itineraries` | A saved plan owned by one user, with one `avoid_stairs` setting for the whole plan. |
 | `itinerary_stops` | The plan's stops in `stop_order`, each a room or a dropped pin, with an optional `arrive_by` (class time). |
@@ -320,9 +320,25 @@ alter table itinerary_stops
 - **The pin's spot is saved,** not the node it joins. Reseeding the map renumbers nodes, but a saved pin still works: every route finds its nearest node again.
 - **Saving** unnests four lists side by side (`room_id`, `lng`, `lat`, `arrive_by`). A room's row has a null `lng` and `lat`, and `ST_MakePoint` of nulls is null, so one insert handles both kinds of stop.
 
+### Fourth migration: restrooms
+
+`supabase/migrations/20261228224208_room_type.sql` gives each room a type, so a later search can find the nearest restroom:
+
+```sql
+alter table rooms
+  add column room_type text not null default 'room'
+    constraint rooms_room_type_check check (room_type in ('room', 'restroom'));
+```
+
+- **Every room already loaded is a `room`,** which the default fills in.
+- **A restroom is drawn as a `restroom` point** in place of a `door` point ([§10](#10-map-data-prep)), with a room number like any room. The seed gives its room the type `restroom`. Its node is still a `door` node, since a restroom is walked into like any room, so the type lives only on `rooms`.
+- **A restroom is a room in every other way:** it's found by its number, can be a stop and saved in a plan, and routes don't cut through it ([§6](#6-routing)).
+- **The seed updates `room_type` on its upsert,** so redrawing a door as a restroom keeps the room's `room_id` and the saved plans that use it.
+- **Another category,** such as study spaces, is one more value in the check: drop and re-add `rooms_room_type_check`, like the ramp migration does.
+
 ### Room lookup
 
-**Room numbers are stored and looked up in uppercase.** The seed uppercases them when it reads the door points, and the API uppercases both parts of what's typed ([§7](#7-api-express)), so `jkb 1001a` finds JKB 1001A. The room's door is where routes to it start and end, and where the map centers when it's found.
+**Room numbers are stored and looked up in uppercase.** The seed uppercases them when it reads the door and restroom points, and the API uppercases both parts of what's typed ([§7](#7-api-express)), so `jkb 1001a` finds JKB 1001A. The room's door is where routes to it start and end, and where the map centers when it's found.
 
 ```sql
 SELECT r.room_id, b.code AS building, r.room_number, f.level,
@@ -608,8 +624,9 @@ This is the biggest time cost in the project. Map only **2–4 buildings** indoo
    - draw hallway centerlines, and a straight doorway line from the hallway, in front of each room's main door, to the middle of the room
    - give steps within a floor their own line, typed `steps`
    - add points for doors, entrances, stairs, elevators and the ends of ramps between floors, each exactly on a line vertex. Stair, elevator and ramp points that link floors share a `shaft` ID.
+   - give a restroom a `restroom` point in place of a `door` point. It's drawn the same way and needs a room number too.
    - put each door point at the room end of its doorway line, in the middle of the room, so routes end there and the map marks the room rather than its doorway
-   - tag each feature with its building code, level, type, and room number (for doors)
+   - tag each feature with its building code, level, type, and room number (for doors and restrooms)
    - trace walls and rooms for `floors.plan`
    - set `level` from the building's own numbering (JKB 3106 is on level 3). A basement is -1 and the one below it -2, like the B on an elevator's buttons. There's no level 0: a shaft links each floor to the next one drawn, so the stairs from -1 to 1 are one flight.
 3. **Connect.**
@@ -721,6 +738,7 @@ A domain name is optional and costs about $12/year. Avoid tile providers that ch
 - **Routes:** same floor, different floors, and different buildings (which goes outdoors).
 - **Avoid stairs:** the route uses elevators. A stop that only stairs can reach shows up in `failed_legs` with a clear reason.
 - **Rooms aren't shortcuts:** a route never passes through a room that isn't one of its stops, and every room has a way in that isn't through another room.
+- **Restrooms:** a `restroom` point loads as a room with `room_type = 'restroom'` on a `door` node, and one with no room number is refused.
 - **Building hours:**
   - on a Sunday, a route with no day or time given lists the closed buildings in `failed_legs` instead of returning nothing
   - the same route on Monday (`day_of_week = 1`) at `10:00` succeeds
