@@ -9,6 +9,7 @@ import { apiNotFound, AppError, errorHandler } from './lib/errors.js';
 import { requireAuth } from './middleware/auth.js';
 import { buildingsRouter } from './routes/buildings.js';
 import { itinerariesRouter } from './routes/itineraries.js';
+import { pinsRouter } from './routes/pins.js';
 import { roomsRouter } from './routes/rooms.js';
 import { routeRouter } from './routes/route.js';
 
@@ -65,8 +66,11 @@ export function createApp({ db, verifyToken = refuseEveryToken, limits = DEFAULT
   // 3. JSON bodies, kept small. The biggest real one is a 10-stop route, well under 1 KB.
   app.use(express.json({ limit: '20kb' }));
 
-  // 4. Rate limits on the public endpoints that do database work.
-  app.use('/api/rooms', limiter(limits.rooms));
+  // 4. Rate limits on the public endpoints that do database work. Room searches and pin
+  //    lookups share one limiter, so they share one count of requests a minute.
+  const lookups = limiter(limits.rooms);
+  app.use('/api/rooms', lookups);
+  app.use('/api/pins', lookups);
   app.use('/api/route', limiter(limits.route));
 
   // 5. Render's health check. It doesn't touch the database: restarting the server
@@ -78,6 +82,7 @@ export function createApp({ db, verifyToken = refuseEveryToken, limits = DEFAULT
   const api = express.Router();
   api.use('/rooms', roomsRouter({ db }));
   api.use('/buildings', buildingsRouter({ db }));
+  api.use('/pins', pinsRouter({ db }));
   api.use('/route', routeRouter({ db }));
   // Saved plans need a login: requireAuth runs first and sets req.user, or answers 401.
   api.use('/itineraries', requireAuth({ db, verifyToken }), itinerariesRouter({ db }));

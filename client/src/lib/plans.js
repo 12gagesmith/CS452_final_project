@@ -3,17 +3,21 @@
 //
 // The app keeps class times apart from the stops, as arriveBy = { [stop.key]: "09:00" }.
 // Typing a time then doesn't change the stops, so it doesn't re-send the route request.
-import { MIN_STOPS, repeatWarning } from './stops.js';
+import { isPin, MIN_STOPS, repeatWarning } from './stops.js';
+
+/** A stop as the API takes it: a room as { room_id }, a pin as { lng, lat }. */
+export const stopBody = (s) => (isPin(s) ? { lng: s.lng, lat: s.lat } : { room_id: s.room_id });
 
 /**
  * The body for POST or PUT /api/itineraries. An emptied time box ("") is no class time (null).
- * @returns {{ name: string, avoid_stairs: boolean, stops: { room_id: number, arrive_by: string | null }[] }}
+ * @returns {{ name: string, avoid_stairs: boolean,
+ *   stops: ({ room_id, arrive_by } | { lng, lat, arrive_by })[] }}
  */
 export function planBody(name, stops, arriveBy, avoidStairs) {
   return {
     name: name.trim(),
     avoid_stairs: avoidStairs,
-    stops: stops.map((s) => ({ room_id: s.room_id, arrive_by: arriveBy[s.key] || null })),
+    stops: stops.map((s) => ({ ...stopBody(s), arrive_by: arriveBy[s.key] || null })),
   };
 }
 
@@ -26,7 +30,8 @@ export function cantSave(stops) {
 
 /**
  * A saved plan's stops, ready for the stop list: each gets a fresh key, and its class time
- * goes into arriveBy under that key.
+ * goes into arriveBy under that key. A pin comes back as { lng, lat }, so it's a pin here too.
+ * Where each pin joins the paths isn't saved: App asks the server again when it opens the plan.
  * @param newKey  makes the keys; tests pass a predictable one
  */
 export function fromPlan(plan, newKey = () => crypto.randomUUID()) {
@@ -52,8 +57,10 @@ export function tripForPlan(plan, now) {
   return { day_of_week: day, time: first ?? now.time };
 }
 
-// Comparing plans. Both sides are in the API's shape: { name, avoid_stairs, stops: [{ room_id, arrive_by }] }.
-const stopsKey = (stops) => JSON.stringify(stops.map((s) => [s.room_id, s.arrive_by ?? null]));
+// Comparing plans. Both sides are in the API's shape: { name, avoid_stairs, stops }. A room is
+// compared by its room_id, and a pin by its spot, so dragging a pin is an unsaved change.
+const stopsKey = (stops) => JSON.stringify(stops.map((s) =>
+  (isPin(s) ? ['pin', s.lng, s.lat, s.arrive_by ?? null] : [s.room_id, s.arrive_by ?? null])));
 export const sameStops = (a, b) => stopsKey(a.stops) === stopsKey(b.stops);
 /** Whether saving `current` would change nothing in `saved`. */
 export const samePlan = (current, saved) =>

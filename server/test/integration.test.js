@@ -18,8 +18,10 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
   });
   afterAll(() => pool?.end());
 
-  const route = (rooms, extra = {}) => request(app).post('/api/route')
-    .send({ room_ids: rooms.map((r) => id[r]), avoid_stairs: false, day_of_week: 1, time: '10:00', ...extra });
+  // Stops by room name, such as 'JKB 3106', or a pin as { lng, lat }.
+  const stopsOf = (stops) => stops.map((s) => (typeof s === 'string' ? { room_id: id[s] } : s));
+  const route = (stops, extra = {}) => request(app).post('/api/route')
+    .send({ stops: stopsOf(stops), avoid_stairs: false, day_of_week: 1, time: '10:00', ...extra });
   const texts = (res) => res.body.steps.map((s) => s.text);
 
   // The standard error shape and nothing else (spec §7).
@@ -114,7 +116,7 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
         await client.query('begin');
         await client.query(`update edges set accessible = false where edge_type in ('elevator', 'ramp', 'outdoor')`);
         const inTransaction = createApp({ db: client, limits: { rooms: 1000, route: 1000 } });
-        const trip = { room_ids: [id['JKB 3106'], id['JKB 1129']], day_of_week: 1, time: '10:00' };
+        const trip = { stops: stopsOf(['JKB 3106', 'JKB 1129']), day_of_week: 1, time: '10:00' };
 
         const stepFree = await request(inTransaction).post('/api/route').send({ ...trip, avoid_stairs: true });
         expect(stepFree.status).toBe(200);
@@ -138,7 +140,7 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
         const inTransaction = createApp({ db: client, limits: { rooms: 1000, route: 1000 } });
         const meters = async (...rooms) => {
           const res = await request(inTransaction).post('/api/route')
-            .send({ room_ids: rooms.map((r) => id[r]), avoid_stairs: false, day_of_week: 1, time: '10:00' });
+            .send({ stops: stopsOf(rooms), avoid_stairs: false, day_of_week: 1, time: '10:00' });
           expect(res.status).toBe(200);
           expect(res.body.failed_legs).toEqual([]);
           return res.body.legs.map((l) => l.distance_m);
@@ -181,6 +183,56 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
     });
   });
 
+  describe('dropped pins', () => {
+    const LAKE = { lng: -111.75, lat: 40.25 };  // out on Utah Lake, kilometers from any path
+    let pin;  // about 5 m north of the outdoor node nearest JKB 3106's door
+
+    beforeAll(async () => {
+      const { rows } = await pool.query(`
+        select ST_X(n.geom) as lng, ST_Y(n.geom) as lat
+        from nodes n, rooms r join nodes door on door.node_id = r.node_id
+        where n.floor_id is null and r.room_id = $1
+        order by n.geom::geography <-> door.geom::geography
+        limit 1`, [id['JKB 3106']]);
+      pin = { lng: rows[0].lng, lat: rows[0].lat + 0.000045 };  // 0.000045° of latitude is about 5 m
+    });
+    const nearest = (spot) => request(app).get('/api/pins/nearest').query(spot);
+
+    it('finds the outdoor node nearest a pin, and how far away it is', async () => {
+      const res = await nearest(pin);
+      expect(res.status).toBe(200);
+      expect(res.body.distance_m).toBeLessThanOrEqual(5);
+      const { rows } = await pool.query(
+        'select floor_id from nodes where ST_X(geom) = $1 and ST_Y(geom) = $2', [res.body.lng, res.body.lat]);
+      expect(rows).toEqual([{ floor_id: null }]);
+    });
+
+    it('refuses a pin far from every path, both when it\'s dropped and in a route', async () => {
+      expectError(await nearest(LAKE), 400, 'PIN_TOO_FAR');
+      const res = await route([LAKE, 'JKB 3106']);
+      expectError(res, 400, 'PIN_TOO_FAR');
+      expect(res.body.error.message).toBe('Pin 1 is too far from a campus path. Move it closer to one.');
+    });
+
+    it('routes from a pin into JKB to a room', async () => {
+      const res = await route([pin, 'JKB 3106']);
+      expect(res.status).toBe(200);
+      expect(res.body.failed_legs).toEqual([]);
+      expect(res.body.legs).toEqual([{ leg: 1, from: 'Pin 1', to: 'JKB 3106', distance_m: expect.any(Number), minutes: expect.any(Number) }]);
+      expect(texts(res)[0]).toBe('Start at Pin 1.');
+      expect(texts(res)).toContain('Enter JKB.');
+      expect(texts(res).at(-1)).toBe('Arrive at JKB 3106.');
+    });
+
+    it('routes through pins anywhere in the list, numbering them in order', async () => {
+      const other = { lng: pin.lng + 0.0006, lat: pin.lat };  // about 50 m east
+      const res = await route(['JKB 3106', pin, 'JKB 1129', other]);
+      expect(res.status).toBe(200);
+      expect(res.body.failed_legs).toEqual([]);
+      expect(res.body.legs.map((l) => [l.from, l.to])).toEqual([['JKB 3106', 'Pin 1'], ['Pin 1', 'JKB 1129'], ['JKB 1129', 'Pin 2']]);
+    });
+  });
+
   describe('building hours', () => {
     it('lists the closed building in failed_legs on Sunday, with a 200', async () => {
       const res = await route(['JKB 3106', 'JKB 1129'], { day_of_week: 0 });
@@ -198,7 +250,7 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
         return { day: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday), time: `${parts.hour}:${parts.minute}` };
       };
       const before = provoNow();
-      const res = await request(app).post('/api/route').send({ room_ids: [id['JKB 3106'], id['JKB 1129']], avoid_stairs: false });
+      const res = await request(app).post('/api/route').send({ stops: stopsOf(['JKB 3106', 'JKB 1129']), avoid_stairs: false });
       const after = provoNow();
       expect(res.status).toBe(200);
       expect([before.day, after.day]).toContain(res.body.trip.day_of_week);
@@ -251,7 +303,7 @@ describe.skipIf(!process.env.DATABASE_URL)('API on campus-dev', () => {
     it('sends the standard shape on every 400 and 404', async () => {
       expectError(await route(['JKB 3106']), 400, 'BAD_REQUEST');
       expectError(await route(['JKB 3106', 'JKB 3106']), 400, 'BAD_REQUEST');
-      expectError(await request(app).post('/api/route').send({ room_ids: [id['JKB 3106'], 2 ** 31 - 1], avoid_stairs: false }), 400, 'ROOM_NOT_FOUND');
+      expectError(await request(app).post('/api/route').send({ stops: [{ room_id: id['JKB 3106'] }, { room_id: 2 ** 31 - 1 }], avoid_stairs: false }), 400, 'ROOM_NOT_FOUND');
       expectError(await request(app).get('/api/nope'), 404, 'NOT_FOUND');
     });
   });

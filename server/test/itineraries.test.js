@@ -135,6 +135,29 @@ describe.skipIf(!process.env.DATABASE_URL)('saved plans on campus-dev', () => {
       expect((await as('a', 'get', `/${res.body.itinerary_id}`)).body).toEqual(res.body);
     });
 
+    it('saves pins with the plan and sends them back as { lng, lat, arrive_by }', async () => {
+      const pin = { lng: -111.6497, lat: 40.2496 };
+      const body = planOf(['JKB 3106', 'JKB 1129']);
+      body.stops = [{ ...pin, arrive_by: '08:00' }, body.stops[0], { ...pin, arrive_by: null }, body.stops[1]];
+      const res = await as('a', 'post', '', body);
+      expect(res.status).toBe(201);
+      expect(res.body.stops).toEqual([
+        { ...pin, arrive_by: '08:00' },
+        { ...room['JKB 3106'], arrive_by: null },
+        { ...pin, arrive_by: null },
+        { ...room['JKB 1129'], arrive_by: null },
+      ]);
+      expect((await as('a', 'get', `/${res.body.itinerary_id}`)).body).toEqual(res.body);
+
+      // In the table, a pin is a point and no room. A stop that's neither breaks its check.
+      const { rows } = await pool.query(`
+        select room_id, ST_AsText(pin) as pin from itinerary_stops where itinerary_id = $1 order by stop_order`, [res.body.itinerary_id]);
+      expect(rows[0]).toEqual({ room_id: null, pin: 'POINT(-111.6497 40.2496)' });
+      expect(rows[1]).toEqual({ room_id: room['JKB 3106'].room_id, pin: null });
+      await expect(pool.query('insert into itinerary_stops (itinerary_id, stop_order) values ($1, 9)', [res.body.itinerary_id]))
+        .rejects.toMatchObject({ code: '23514', constraint: 'itinerary_stops_room_or_pin' });  // 23514: a check failed
+    });
+
     it('lists the user\'s plans, most recently saved first, with a stop count', async () => {
       const older = await create('a', ['JKB 3106', 'JKB 1129'], { name: 'Older' });
       const newer = await create('a', ROOMS, { name: 'Newer' });

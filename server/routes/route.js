@@ -1,15 +1,19 @@
-// POST /api/route (spec §6–7, BUILD_PLAN.md Phase 3): a walking route through 2–10 rooms.
-// Body { room_ids, avoid_stairs, day_of_week?, time? }. Returns
-// { trip, route: FeatureCollection, legs, steps, failed_legs }, with a 200 even if legs failed.
+// POST /api/route (spec §6–7, BUILD_PLAN.md Phase 3): a walking route through 2–10 stops,
+// each a room or a dropped pin. Body { stops: [{ room_id } | { lng, lat }], avoid_stairs,
+// day_of_week?, time? }. Returns { trip, route: FeatureCollection, legs, steps, failed_legs },
+// with a 200 even if legs failed.
 import express from 'express';
 import { buildSteps } from '../lib/directions.js';
 import { AppError } from '../lib/errors.js';
+import { isTooFar, nearestNodes } from '../lib/pins.js';
 import { failureReason, label, routeLines, shapeRoute } from '../lib/routing.js';
 import { validateRouteRequest } from '../lib/validate.js';
 
-// Steps 2–3: the stops, plus the trip's day and time. A missing day or time is filled in
+// Steps 2–3: the rooms, plus the trip's day and time. A missing day or time is filled in
 // with now at BYU, never the server's clock or UTC (spec §6). open says whether the
-// stop's building is open then, the first thing to check when a leg fails.
+// room's building is open then, the first thing to check when a leg fails.
+// The rooms are left-joined to the trip, so a route of only pins still gets one row, with
+// the trip and a null room_id.
 const STOPS_SQL = `
   with trip as (
     select coalesce($2::smallint, extract(dow from t)::smallint) as dow,
@@ -20,11 +24,11 @@ const STOPS_SQL = `
          exists (select 1 from building_hours h
                  where h.building_id = r.building_id and h.day_of_week = trip.dow
                    and trip.time between h.open_time and h.close_time) as open
-  from rooms r
-  join buildings b using (building_id)
-  join floors f    using (floor_id)
-  cross join trip
-  where r.room_id = any($1::int[])`;
+  from trip
+  left join (rooms r
+             join buildings b using (building_id)
+             join floors f    using (floor_id))
+    on r.room_id = any($1::int[])`;
 
 // The edge query pgRouting runs, built by format(): routable_edges, minus every edge that
 // touches a room that isn't a stop. A room with a door on each of two hallways joins them at
@@ -67,15 +71,29 @@ export function routeRouter({ db }) {
     // 1. Validate.
     const input = validateRouteRequest(req.body);
 
-    // 2–3. Look up the stops, in the request's order, and the trip's day and time.
-    const { rows: found } = await db.query(STOPS_SQL, [input.roomIds, input.dayOfWeek, input.time]);
-    const byId = new Map(found.map((r) => [r.room_id, r]));
-    const missing = input.roomIds.find((id) => !byId.has(id));
+    // 2–3. Look up the rooms and the trip's day and time.
+    const roomIds = input.stops.filter((s) => s.roomId !== undefined).map((s) => s.roomId);
+    const { rows: found } = await db.query(STOPS_SQL, [roomIds, input.dayOfWeek, input.time]);
+    const byId = new Map(found.filter((r) => r.room_id !== null).map((r) => [r.room_id, r]));
+    const missing = roomIds.find((id) => !byId.has(id));
     if (missing !== undefined) throw new AppError(400, 'ROOM_NOT_FOUND', `No room with ID ${missing}`);
-    const stops = input.roomIds.map((id) => byId.get(id));
     const trip = { day_of_week: found[0].day_of_week, time: found[0].time, avoid_stairs: input.avoidStairs };
 
-    // 4–5. Route through every stop's door in one call, then shape the result.
+    // The pins' nearest outdoor nodes, found again here so the server never trusts a node
+    // from the client. Each pin becomes a stop like a room's: a name, and the node routes
+    // start and end at. Pins are outdoors, so they have no floor and are never closed.
+    const pins = input.stops.filter((s) => s.roomId === undefined);
+    const nodes = await nearestNodes(db, pins);
+    const pinStops = pins.map((_, k) => ({ name: `Pin ${k + 1}`, node_id: nodes[k].node_id, level: null, building: null, open: true }));
+    const far = pinStops.find((_, k) => isTooFar(nodes[k]));
+    if (far) throw new AppError(400, 'PIN_TOO_FAR', `${far.name} is too far from a campus path. Move it closer to one.`);
+
+    // Every stop, in the request's order. Pins are named by their order among the pins.
+    let pinCount = 0;
+    const stops = input.stops.map((s) => (s.roomId === undefined ? pinStops[pinCount++] : byId.get(s.roomId)));
+
+    // 4–5. Route through every stop's node (a room's door, a pin's nearest node) in one
+    //      call, then shape the result.
     const stopNodes = stops.map((s) => s.node_id);
     const { rows } = await db.query(ROUTE_SQL, [trip.avoid_stairs, trip.day_of_week, trip.time, stopNodes]);
     const { matched, legs, failedLegs } = shapeRoute(stops, rows);

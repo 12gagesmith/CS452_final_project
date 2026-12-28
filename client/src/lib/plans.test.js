@@ -3,6 +3,7 @@ import { cantSave, fromPlan, planBody, replaceQuestion, samePlan, tripForPlan, w
 
 const room = (room_id, room_number) => ({ room_id, building: 'JKB', room_number, level: Number(room_number[0]), lng: -111.65, lat: 40.25 });
 const stops = [{ ...room(1, '3106'), key: 'a' }, { ...room(2, '1129'), key: 'b' }];
+const PIN = { lng: -111.6497, lat: 40.2496 };
 // A plan as the API sends it back.
 const saved = {
   itinerary_id: 'p1', name: 'Monday classes', avoid_stairs: false, updated_at: '2026-12-07T20:00:00Z',
@@ -17,6 +18,13 @@ describe('planBody', () => {
       stops: [{ room_id: 1, arrive_by: '09:00' }, { room_id: 2, arrive_by: null }],
     });
     expect(planBody('x', stops, {}, false).stops.map((s) => s.arrive_by)).toEqual([null, null]);
+  });
+
+  test('sends a pin as its spot, with its class time', () => {
+    expect(planBody('x', [{ ...PIN, key: 'p' }, stops[0]], { p: '08:00' }, false).stops).toEqual([
+      { ...PIN, arrive_by: '08:00' },
+      { room_id: 1, arrive_by: null },
+    ]);
   });
 });
 
@@ -40,6 +48,16 @@ describe('fromPlan', () => {
   test('round-trips with planBody', () => {
     const { stops: out, arriveBy } = fromPlan(saved);
     expect(samePlan(planBody('Monday classes', out, arriveBy, false), saved)).toBe(true);
+  });
+
+  test('keeps a saved pin a pin, and counts a dragged pin as a change', () => {
+    const withPin = { ...saved, stops: [{ ...PIN, arrive_by: '08:00' }, ...saved.stops] };
+    let n = 0;
+    const { stops: out, arriveBy } = fromPlan(withPin, () => `k${++n}`);
+    expect(out[0]).toEqual({ ...PIN, key: 'k1' });
+    expect(samePlan(planBody('Monday classes', out, arriveBy, false), withPin)).toBe(true);
+    const dragged = [{ ...out[0], lng: PIN.lng + 0.001 }, ...out.slice(1)];
+    expect(samePlan(planBody('Monday classes', dragged, arriveBy, false), withPin)).toBe(false);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { boundsOf, splitRoute, viewOfStep } from './route.js';
+import { boundsOf, splitRoute, stepLevel, viewOfStep } from './route.js';
 
 const line = (level, coordinates = [[0, 0], [1, 1]], step = 0) => ({
   type: 'Feature',
@@ -79,6 +79,13 @@ describe('viewOfStep', () => {
   test('copes with the last step having nothing to walk', () => {
     const one = { steps: [{ text: 'Arrive at JKB 3108A.', leg: 1, level: 3 }], route: route() };
     expect(viewOfStep(one, 0)).toEqual({ step: 0, level: 3 });
+  });
+});
+
+describe('stepLevel', () => {
+  test('is the step\'s floor, or the floor showing for a step only outdoors', () => {
+    expect(stepLevel({ step: 0, level: 3 }, 1)).toBe(3);
+    expect(stepLevel({ step: 0, level: null }, 1)).toBe(1);  // "Start at Pin 1."
   });
 });
 

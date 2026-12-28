@@ -26,10 +26,10 @@ describe('api', () => {
 
   test('sends a body as JSON', async () => {
     vi.stubGlobal('fetch', reply(200, {}));
-    await api('/route', { method: 'POST', body: { room_ids: [1, 2] } });
+    await api('/route', { method: 'POST', body: { stops: [{ room_id: 1 }] } });
     const [, options] = fetch.mock.calls[0];
     expect(options.headers).toEqual({ 'content-type': 'application/json' });
-    expect(options.body).toBe('{"room_ids":[1,2]}');
+    expect(options.body).toBe('{"stops":[{"room_id":1}]}');
   });
 
   test('throws the server\'s code and message', async () => {

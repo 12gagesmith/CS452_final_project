@@ -1,17 +1,30 @@
-// Rules for the list of stops (spec §7): up to 10 rooms, never the same room twice in a row.
+// Rules for the list of stops (spec §7): up to 10 stops, never the same room twice in a row.
 // Pure functions that return new lists, so React sees each change, and tests need no browser.
-// A stop is a room from GET /api/rooms, plus a `key` that tells two visits to one room apart.
+// A stop is a room from GET /api/rooms, or a dropped pin { lng, lat }: the stop with no
+// room_id, as the API tells them apart. Each also has a `key` that tells two visits to one
+// room apart, and follows a pin when it's dragged.
 
 export const MIN_STOPS = 2;   // fewer is nothing to route or save
 export const MAX_STOPS = 10;
 export const FULL_MESSAGE = `Up to ${MAX_STOPS} stops. Remove one to add another.`;
 
+export const isPin = (stop) => stop.room_id === undefined;
 export const roomLabel = (room) => `${room.building} ${room.room_number}`;
 
-/** Why the room can't go on the end of the list, or null if it can. */
-export function cantAdd(stops, room) {
+/**
+ * Each stop's name, in order: "JKB 3106" for a room, and "Pin 1", "Pin 2"… for the pins,
+ * numbered by their order among the pins. The server names them the same way, so the
+ * directions match the list. Moving a pin above another one swaps their names.
+ */
+export function stopNames(stops) {
+  let pins = 0;
+  return stops.map((stop) => (isPin(stop) ? `Pin ${++pins}` : roomLabel(stop)));
+}
+
+/** Why the stop (a room or a pin) can't go on the end of the list, or null if it can. */
+export function cantAdd(stops, stop) {
   if (stops.length >= MAX_STOPS) return FULL_MESSAGE;
-  if (stops.at(-1)?.room_id === room.room_id) return `${roomLabel(room)} is already the last stop.`;
+  if (!isPin(stop) && stops.at(-1)?.room_id === stop.room_id) return `${roomLabel(stop)} is already the last stop.`;
   return null;
 }
 
@@ -56,17 +69,26 @@ export function focusAfterRemove(stops, i) {
 /**
  * One map marker per room, at its door node, which sits in the middle of the room. A room
  * visited twice gets one marker listing both stop numbers ("1, 3"), instead of two markers
- * drawn on top of each other.
- * @returns {{ room_id, lng, lat, level, label, title }[]}
+ * drawn on top of each other. Every pin gets its own marker, even two on one spot, since
+ * each can be dragged on its own. A pin's marker carries its stop's key, for the drag.
+ * @returns {{ id, lng, lat, level, label, title, pinKey? }[]}  id is unique, for React's key.
+ *   level is undefined for a pin: it's outdoors, so it's never dimmed.
  */
 export function markersFor(stops) {
-  const byRoom = new Map();
+  const names = stopNames(stops);
+  const markers = new Map();
   stops.forEach((stop, i) => {
-    const marker = byRoom.get(stop.room_id);
+    const id = isPin(stop) ? `pin-${stop.key}` : `room-${stop.room_id}`;
+    const marker = markers.get(id);
     if (marker) marker.numbers.push(i + 1);
-    else byRoom.set(stop.room_id, { room_id: stop.room_id, lng: stop.lng, lat: stop.lat, level: stop.level, name: roomLabel(stop), numbers: [i + 1] });
+    else {
+      markers.set(id, {
+        id, lng: stop.lng, lat: stop.lat, level: stop.level, name: names[i], numbers: [i + 1],
+        ...(isPin(stop) && { pinKey: stop.key }),
+      });
+    }
   });
-  return [...byRoom.values()].map(({ numbers, name, ...marker }) => ({
+  return [...markers.values()].map(({ numbers, name, ...marker }) => ({
     ...marker,
     label: numbers.join(', '),
     title: `${numbers.length > 1 ? 'Stops' : 'Stop'} ${numbers.join(', ')}: ${name}`,
@@ -79,6 +101,7 @@ export function markersFor(stops) {
  * app shows this and doesn't ask for a route.
  */
 export function repeatWarning(stops) {
-  const i = stops.findIndex((stop, k) => k > 0 && stop.room_id === stops[k - 1].room_id);
+  // Two pins in a row are two spots, so only rooms count.
+  const i = stops.findIndex((stop, k) => k > 0 && !isPin(stop) && stop.room_id === stops[k - 1].room_id);
   return i === -1 ? null : `Stop ${i + 1} is the same room as stop ${i}. Remove one of them.`;
 }

@@ -4,7 +4,7 @@
 // A leg that couldn't be routed sits in its place, with the server's reason in red.
 import { directionsFor, feet } from '../lib/directions.js';
 import { floorName } from '../lib/floors.js';
-import { viewOfStep } from '../lib/route.js';
+import { stepLevel, viewOfStep } from '../lib/route.js';
 import { plannedFor } from '../lib/trip.js';
 
 // Separators drawn as symbols, which screen readers would read out as "right arrow" or
@@ -23,9 +23,10 @@ export default function Directions({ answer, picked, level, onStep }) {
   const { total, legs } = directionsFor(answer);
   // What clicking a step will do, as its tooltip. The same choice as App's handleStep.
   const tooltip = (index) => {
-    const view = viewOfStep(answer, index);
-    if (index === picked && level === view.level) return 'Show the whole route';
-    return `Show this step on ${floorName(view.level).toLowerCase()}`;
+    const floor = stepLevel(viewOfStep(answer, index), level);
+    if (index === picked && level === floor) return 'Show the whole route';
+    // A route of only pins never loads a building, so no floor is showing.
+    return floor === null ? 'Show this step' : `Show this step on ${floorName(floor).toLowerCase()}`;
   };
 
   return (

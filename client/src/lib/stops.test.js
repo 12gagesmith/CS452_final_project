@@ -1,14 +1,30 @@
 import { describe, expect, test } from 'vitest';
 import {
-  cantAdd, focusAfterMove, focusAfterRemove, FULL_MESSAGE, markersFor, MAX_STOPS, moveStop, removeStop, repeatWarning, roomLabel, SEARCH_ID,
+  cantAdd, focusAfterMove, focusAfterRemove, FULL_MESSAGE, isPin, markersFor, MAX_STOPS, moveStop, removeStop, repeatWarning, roomLabel, SEARCH_ID,
+  stopNames,
 } from './stops.js';
 
 const room = (id, number = String(1100 + id)) => ({ room_id: id, building: 'JKB', room_number: number, key: `k${id}` });
+const pin = (key, lng = -111.6497) => ({ key, lng, lat: 40.2496 });
 const ids = (stops) => stops.map((s) => s.room_id);
 
 describe('roomLabel', () => {
   test('names a room the way students type it', () => {
     expect(roomLabel(room(1, '3106'))).toBe('JKB 3106');
+  });
+});
+
+describe('isPin and stopNames', () => {
+  test('tells a pin by its missing room_id', () => {
+    expect(isPin(pin('p'))).toBe(true);
+    expect(isPin(room(1))).toBe(false);
+  });
+
+  test('names pins by their order among the pins, so moving one renames them', () => {
+    const stops = [pin('p'), room(1, '3106'), pin('q')];
+    expect(stopNames(stops)).toEqual(['Pin 1', 'JKB 3106', 'Pin 2']);
+    expect(stopNames(moveStop(stops, 2, -1))).toEqual(['Pin 1', 'Pin 2', 'JKB 3106']);
+    expect(stopNames(moveStop(moveStop(stops, 2, -1), 1, -1)).at(0)).toBe('Pin 1');
   });
 });
 
@@ -26,9 +42,15 @@ describe('cantAdd', () => {
     expect(cantAdd([room(1), room(2)], room(2, '3106'))).toBe('JKB 3106 is already the last stop.');
   });
 
-  test('refuses an 11th stop', () => {
+  test('refuses an 11th stop, pins and rooms alike', () => {
     const ten = Array.from({ length: MAX_STOPS }, (_, i) => room(i + 1));
     expect(cantAdd(ten, room(99))).toBe(FULL_MESSAGE);
+    expect(cantAdd(ten, pin('p'))).toBe(FULL_MESSAGE);
+  });
+
+  test('allows a pin after a pin, and a room after a pin', () => {
+    expect(cantAdd([pin('p')], pin('q'))).toBeNull();
+    expect(cantAdd([room(1), pin('p')], room(1))).toBeNull();
   });
 });
 
@@ -63,8 +85,16 @@ describe('markersFor', () => {
 
   test('gives each stop a numbered marker at its door node, with its floor', () => {
     expect(markersFor([at(1, 3), at(2, 1)])).toEqual([
-      { room_id: 1, lng: -111.649, lat: 40.25, level: 3, label: '1', title: 'Stop 1: JKB 1101' },
-      { room_id: 2, lng: -111.648, lat: 40.25, level: 1, label: '2', title: 'Stop 2: JKB 1102' },
+      { id: 'room-1', lng: -111.649, lat: 40.25, level: 3, label: '1', title: 'Stop 1: JKB 1101' },
+      { id: 'room-2', lng: -111.648, lat: 40.25, level: 1, label: '2', title: 'Stop 2: JKB 1102' },
+    ]);
+  });
+
+  test('gives every pin its own marker with its key, even two on one spot', () => {
+    expect(markersFor([pin('p'), at(1, 3), pin('q')])).toEqual([
+      { id: 'pin-p', lng: -111.6497, lat: 40.2496, level: undefined, pinKey: 'p', label: '1', title: 'Stop 1: Pin 1' },
+      { id: 'room-1', lng: -111.649, lat: 40.25, level: 3, label: '2', title: 'Stop 2: JKB 1101' },
+      { id: 'pin-q', lng: -111.6497, lat: 40.2496, level: undefined, pinKey: 'q', label: '3', title: 'Stop 3: Pin 2' },
     ]);
   });
 
@@ -79,6 +109,10 @@ describe('repeatWarning', () => {
   test('is null when no room comes twice in a row', () => {
     expect(repeatWarning([])).toBeNull();
     expect(repeatWarning([room(1), room(2), room(1)])).toBeNull();
+  });
+
+  test('is null for two pins in a row: they are two spots', () => {
+    expect(repeatWarning([pin('p'), pin('q'), room(1)])).toBeNull();
   });
 
   test('names the first repeat, in the server\'s words', () => {

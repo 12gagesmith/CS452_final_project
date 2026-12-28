@@ -2,7 +2,9 @@
 // Pure functions with no database access, so they're unit-tested with fake rows.
 //
 // A stop is a room: { room_id, node_id, room_number, building, level, open }, where node_id
-// is its door and open says whether its building is open at the trip's time.
+// is its door and open says whether its building is open at the trip's time. Or it's a
+// dropped pin: { name: 'Pin 1', node_id, level: null, building: null, open: true }, where
+// node_id is the outdoor node nearest the pin.
 // A row is one node on the path, plus the edge from it to the next row's node:
 //   { path_id, start_vid, end_vid, node, edge, agg_cost,       from pgRouting
 //     node_type, floor_id, level, building,                     the node; null outdoors
@@ -10,7 +12,8 @@
 
 export const WALKING_METERS_PER_MINUTE = 80;
 
-export const label = (stop) => `${stop.building} ${stop.room_number}`;
+// "JKB 3106" for a room, and the pin's own name, "Pin 1", for a pin.
+export const label = (stop) => stop.name ?? `${stop.building} ${stop.room_number}`;
 
 // One path per leg pgRouting found, in order. Consecutive rows with the same path_id.
 function pathsOf(rows) {

@@ -65,6 +65,12 @@ export async function api(path, { method = 'GET', body, signal, auth = false } =
 /** GET /api/rooms: { room_id, building, room_number, level, lng, lat } */
 export const findRoom = (text) => api(`/rooms?q=${encodeURIComponent(text)}`);
 
+/**
+ * GET /api/pins/nearest: where a dropped pin joins the walking paths, { lng, lat, distance_m },
+ * or an ApiError with code PIN_TOO_FAR when it's over 100 m from every path.
+ */
+export const nearestNode = ({ lng, lat }) => api(`/pins/nearest?lng=${lng}&lat=${lat}`);
+
 /** GET /api/buildings: the buildings with rooms to find, [{ code, name }] */
 export const getBuildings = () => api('/buildings');
 
@@ -73,12 +79,13 @@ export const getFloorPlans = (code) => api(`/buildings/${encodeURIComponent(code
 
 /**
  * POST /api/route: { trip, route, legs, steps, failed_legs }
- * @param body  { room_ids, avoid_stairs, day_of_week?, time? }
+ * @param body  { stops: [{ room_id } | { lng, lat }], avoid_stairs, day_of_week?, time? }
  * @param signal  to cancel it when the stops change again before it comes back
  */
 export const getRoute = (body, signal) => api('/route', { method: 'POST', body, signal });
 
-// Saved plans: these need a login. A plan body is { name, avoid_stairs, stops: [{ room_id, arrive_by }] }.
+// Saved plans: these need a login. A plan body is { name, avoid_stairs, stops }, each stop a room
+// { room_id, arrive_by } or a pin { lng, lat, arrive_by }.
 const plans = (path, options) => api(`/itineraries${path}`, { ...options, auth: true });
 
 /** GET /api/itineraries: [{ itinerary_id, name, avoid_stairs, updated_at, stop_count }], newest first */

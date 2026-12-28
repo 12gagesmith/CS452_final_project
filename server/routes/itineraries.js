@@ -26,20 +26,25 @@ const PLAN_SQL = `
   from itineraries
   where itinerary_id = $1 and user_id = $2`;
 
-// Each stop has the same shape as GET /api/rooms, plus arrive_by, so the client can put it
-// straight into its stop list. to_char sends "09:00", not Postgres's "09:00:00".
+// A room stop has the same shape as GET /api/rooms, plus arrive_by, so the client can put it
+// straight into its stop list. A pin stop has no room, so the room columns are left-joined
+// and come back null, and lng and lat are the pin's spot. to_char sends "09:00", not
+// Postgres's "09:00:00".
 const STOPS_SQL = `
   select r.room_id, b.code as building, r.room_number, f.level,
-         ST_X(n.geom) as lng, ST_Y(n.geom) as lat,
+         ST_X(coalesce(n.geom, s.pin)) as lng, ST_Y(coalesce(n.geom, s.pin)) as lat,
          to_char(s.arrive_by, 'HH24:MI') as arrive_by
   from itinerary_stops s
-  join itineraries i on i.itinerary_id = s.itinerary_id
-  join rooms r       on r.room_id = s.room_id
-  join buildings b   on b.building_id = r.building_id
-  join floors f      on f.floor_id = r.floor_id
-  join nodes n       on n.node_id = r.node_id
+  join itineraries i    on i.itinerary_id = s.itinerary_id
+  left join rooms r     on r.room_id = s.room_id
+  left join buildings b on b.building_id = r.building_id
+  left join floors f    on f.floor_id = r.floor_id
+  left join nodes n     on n.node_id = r.node_id
   where s.itinerary_id = $1 and i.user_id = $2
   order by s.stop_order`;
+
+// A pin stop is { lng, lat, arrive_by }: the stop with no room_id (spec §7).
+const asStop = (row) => (row.room_id === null ? { lng: row.lng, lat: row.lat, arrive_by: row.arrive_by } : row);
 
 const CREATE_SQL = `
   insert into itineraries (user_id, name, avoid_stairs) values ($1, $2, $3)
@@ -55,13 +60,17 @@ const DELETE_STOPS_SQL = `
   using itineraries i
   where s.itinerary_id = i.itinerary_id and i.itinerary_id = $1 and i.user_id = $2`;
 
-// unnest turns the two lists into rows, side by side: (room_id, arrive_by), and
-// `with ordinality` numbers them 1, 2, 3…, which becomes stop_order.
+// unnest turns the four lists into rows, side by side: (room_id, lng, lat, arrive_by), and
+// `with ordinality` numbers them 1, 2, 3…, which becomes stop_order. A room's row has a null
+// lng and lat, and ST_MakePoint of nulls is null, so its pin is null. A pin's row has a null
+// room_id. The table's check makes sure every stop is exactly one of the two.
 const INSERT_STOPS_SQL = `
-  insert into itinerary_stops (itinerary_id, stop_order, room_id, arrive_by)
-  select i.itinerary_id, s.stop_order, s.room_id, s.arrive_by
+  insert into itinerary_stops (itinerary_id, stop_order, room_id, pin, arrive_by)
+  select i.itinerary_id, s.stop_order, s.room_id,
+         ST_SetSRID(ST_MakePoint(s.lng, s.lat), 4326), s.arrive_by
   from itineraries i
-  cross join unnest($3::int[], $4::time[]) with ordinality as s(room_id, arrive_by, stop_order)
+  cross join unnest($3::int[], $4::float8[], $5::float8[], $6::time[])
+    with ordinality as s(room_id, lng, lat, arrive_by, stop_order)
   where i.itinerary_id = $1 and i.user_id = $2`;
 
 const DELETE_SQL = 'delete from itineraries where itinerary_id = $1 and user_id = $2';
@@ -95,12 +104,12 @@ async function inTransaction(db, fn) {
 /** Saves the stops, numbered 1 to n. An unknown room_id is a 400, as in /api/route. */
 async function insertStops(db, client, id, userId, input) {
   try {
-    await client.query(INSERT_STOPS_SQL, [id, userId, input.roomIds, input.arriveBys]);
+    await client.query(INSERT_STOPS_SQL, [id, userId, input.roomIds, input.lngs, input.lats, input.arriveBys]);
   } catch (err) {
     // 23503 is Postgres's code for a broken foreign key: here, a room that doesn't exist.
     if (err.code !== '23503' || err.constraint !== 'itinerary_stops_room_id_fkey') throw err;
     // This transaction can't run more queries after an error, so ask on another connection.
-    const { rows } = await db.query(MISSING_ROOM_SQL, [input.roomIds]);
+    const { rows } = await db.query(MISSING_ROOM_SQL, [input.roomIds.filter((roomId) => roomId !== null)]);
     throw new AppError(400, 'ROOM_NOT_FOUND', rows.length ? `No room with ID ${rows[0].id}` : 'A stop\'s room no longer exists.');
   }
 }
@@ -110,7 +119,7 @@ async function loadPlan(db, id, userId) {
   const { rows } = await db.query(PLAN_SQL, [id, userId]);
   if (!rows.length) throw notFound();
   const { rows: stops } = await db.query(STOPS_SQL, [id, userId]);
-  return { ...rows[0], stops };
+  return { ...rows[0], stops: stops.map(asStop) };
 }
 
 export function itinerariesRouter({ db }) {

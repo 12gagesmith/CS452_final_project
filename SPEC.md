@@ -1,6 +1,6 @@
 # Campus Room Router: Spec
 
-A web app for BYU students. Type a classroom like `JKB 3106` to see it on a campus map, or add several to get a walking route through all of them, indoors and outdoors. Logged-in users can save their plans.
+A web app for BYU students. Type a classroom like `JKB 3106` to see it on a campus map, or add several to get a walking route through all of them, indoors and outdoors. A dropped pin can stand in for a room, so a route can start or stop anywhere on campus. Logged-in users can save their plans.
 
 This spec is the source of truth for the design. The [README](README.md) has the project description and diagrams.
 
@@ -11,6 +11,7 @@ This spec is the source of truth for the design. The [README](README.md) has the
 **In scope**
 - **Find a room** by building code and number (`JKB 3106`): show it on the map and switch to its floor.
 - **Plan a route** through 2–10 rooms in order, using hallways, stairs, elevators and outdoor walkways.
+- **Drop a pin** on the map to use any spot on campus as a stop, like a room: start at your car, or end at a bus stop.
 - **Avoid stairs:** route using elevators and ramps only.
 - **Building hours:** never route through a building that is closed at the trip's day and time. This defaults to now, and the user can pick another day and time to plan ahead.
 - **Save plans** (login required): save, load, edit and delete itineraries such as "Monday/Wednesday".
@@ -33,6 +34,8 @@ This spec is the source of truth for the design. The [README](README.md) has the
 - **Weekly hours only.** No holidays, breaks or finals-week hours.
 - **Hours are checked at the trip's start time**, not at each leg's `arrive_by`. Checking per leg is a stretch goal.
 - **Outdoor steps are avoided only if OpenStreetMap tags them** `highway=steps`.
+- **Pins need a mouse or a finger.** There's no keyboard way to drop or move one, so keyboard and screen-reader users plan routes between rooms.
+- **A pin joins the paths at the nearest outdoor node,** not the nearest point along a path, even when it's dropped inside a building. The few meters between the pin and its node are drawn dashed, and aren't counted in distances.
 
 **Targets**
 - A 10-stop route comes back in under 1 s, and a room lookup in under 200 ms.
@@ -49,6 +52,8 @@ This spec is the source of truth for the design. The [README](README.md) has the
 4. **Plan ahead:** pick a day and time (the default is now). On a Sunday, every building is closed.
 5. **Save and reopen:** sign in with an emailed magic link, name the plan and save it. When the plan is reopened, the day is today (or Monday, if today is Sunday). The time is the first stop's `arrive_by`, or now if it has none; on a weekday with no class time, "When" just reads "Now".
 
+6. **Start from a pin:** click **Drop a pin**, tap the map by the JKB, then add `JKB 3106`. The route starts at "Pin 1", and the directions read "Start at Pin 1." … "Arrive at JKB 3106."
+
 Searching and routing don't need a login. Only saving does.
 
 ### UI
@@ -56,13 +61,19 @@ Searching and routing don't need a login. Only saving does.
 One page: a panel (search, trip options, stops, saved plans, directions) beside the map. In `client/src/`, `App.jsx` holds the state, `components/` shows it, and `lib/` holds the pure helpers, which have Vitest tests (`npm test` in `client/`).
 
 - **Layout.** At 768 px and wider, the panel is a 360 px sidebar left of the map. Narrower, the map is on top at 55% of the screen height and the panel scrolls below it. The panel stays first in the page, so keyboard and screen reader users start at the search box.
-- **Colors.** Dark text on white. BYU royal blue `#0062B8` for the route, the markers, the Add button and the pressed floor. Red `#b3261e` for errors.
+- **Colors.** Dark text on white. BYU royal blue `#0062B8` for the route, the markers, the Add button and the pressed floor. BYU navy `#002E5D` for pins. Red `#b3261e` for errors.
 - **Adding stops.** One search box always adds a stop. A found room switches the map to its floor, and its building's floor plans load once.
   - The map flies to the room when it's the first stop or isn't added. Otherwise the new route fits the map, so there's one camera move each time.
   - The room that's already the last stop isn't added: "JKB 3106 is already the last stop." At 10 stops the box is disabled: "Up to 10 stops. Remove one to add another."
   - Messages show under the box, in an `aria-live="polite"` region. A room that isn't in the map, whether or not its building is mapped, gets "That room is not mapped".
-  - Before the first stop, a hint under the box says what to do and lists the buildings that have rooms, from `GET /api/buildings`: "Type a room to find it on the map. Add two or more for a walking route between them. Mapped so far: JKB, TMCB." The box's `aria-describedby` names the hint, so screen readers read it with the box. If the list can't be loaded, the hint leaves it out.
-- **Stop list.** Each stop has ▲, ▼ and ✕ buttons, named like "Move stop 2, JKB 1102 up". If a move or removal leaves one room twice in a row, the list warns in the server's words ("Stop 3 is the same room as stop 2. Remove one of them.") and no route is requested.
+  - Before the first stop, a hint under the box says what to do and lists the buildings that have rooms, from `GET /api/buildings`: "Type a room to find it on the map, or drop a pin. Add two or more stops for a walking route between them. Mapped so far: JKB, TMCB." The box's `aria-describedby` names the hint, so screen readers read it with the box. If the list can't be loaded, the hint leaves it out.
+- **Dropping pins.** A **Drop a pin** button under the search box turns on drop mode: it reads **Cancel**, the line under it says "Tap the map where you want the pin.", and the map's cursor is a crosshair. The next click or tap on the map drops one pin at the end of the list, and drop mode ends. **Cancel** or Esc ends it without a pin. At 10 stops the button is disabled.
+  - The client asks `GET /api/pins/nearest` before placing a pin. A spot more than 100 m from every outdoor node isn't placed, and the line says "That spot is too far from a campus path. Drop the pin closer to one."
+  - Dropping a pin doesn't move the map or change the floor. Once there's a route, a new pin fits it like any new stop.
+  - Drag a pin's marker to move it. The same check runs when it's let go, and a refused spot puts it back. A dragged pin keeps its key, so the map doesn't refit, but the route is asked for again.
+  - A dashed line in the route's blue joins each pin to its node, on every floor. Where each pin joins the paths is kept by stop key, apart from the stops like the class times, so learning it doesn't re-send the route.
+- **Stop list.** Each stop has ▲, ▼ and ✕ buttons, named like "Move stop 2, JKB 1102 up". If a move or removal leaves one room twice in a row, the list warns in the server's words ("Stop 3 is the same room as stop 2. Remove one of them.") and no route is requested. Two pins in a row are fine: they're two spots.
+  - Pins are named by their order among the pins: the highest in the list is "Pin 1", the next "Pin 2". Moving a pin above another swaps their names. The server names them the same way, so the directions match the list.
   - Keyboard focus follows the stop. After ▲ or ▼ it stays on the same arrow of the moved stop, or moves to the other arrow once that one is disabled at the top or bottom. After ✕ it goes to the ✕ of the stop that took its place, the one above if it was last, or the search box when none are left. Without this, the button pressed moves or disappears and focus drops to the top of the page.
   - When signed in, each stop has an optional "Arrive by" time under it: its class time, saved as `arrive_by`. Screen readers hear it as "Arrive by, stop 1, JKB 3106".
   - The times are kept apart from the stops, keyed by each stop's key, so typing one doesn't change the stops or re-send the route.
@@ -71,7 +82,7 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
   - Signed in, it shows "Signed in as …" with **Sign out**, which signs out this device only.
   - A "Plan name" box, with **Save** and, once a plan is open, **Save as new**. Save updates the open plan, or creates one if none is open. It needs 2 stops and no room twice in a row, and the line under it says "Not saved yet", "Unsaved changes" or "All changes saved".
   - "Your plans" lists the plans, most recently saved first, each with **Open** and **Delete**. Deleting, and opening over stops that aren't saved, first ask in the row ("Replace your 2 unsaved stops with "Monday classes"?"), with focus on **Cancel**.
-  - Opening a plan sets the stops, avoid-stairs and trip time (flow 5) and shows the first stop's floor; the new route fits the map when it arrives.
+  - Opening a plan sets the stops, avoid-stairs and trip time (flow 5) and shows the first room's floor (a plan of only pins leaves the floor as it is); the new route fits the map when it arrives. Saved pins come back where they were, and the client asks where each joins the paths, for its dashed line.
   - If the API answers 401, the browser signs out, and the section says "Your sign-in has expired. Sign in again."
 - **Routing.** With 2 or more stops, a route is requested whenever the room IDs, avoid-stairs or the trip time change.
   - While it loads, the old route stays drawn and the panel says "Finding a route…". A newer request cancels the older one, so a slow answer never replaces a newer route.
@@ -82,6 +93,7 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
   - A basement's button says `B` (and `B2` for the one below), and screen readers hear "Basement" ("Basement 2").
   - The route on the shown floor and outdoors (`level` null) is drawn solid. Other floors' parts are drawn faded. While a step of the directions is picked, only that step's part is solid.
   - Stop markers carry the list's numbers ("1, 3" for a room visited twice) and are dimmed on other floors.
+  - A pin's marker is a navy teardrop with its stop number, its point on the spot. Every pin has its own marker, even two on one spot, since each can be dragged. It's never dimmed: a pin is outdoors.
 - **Directions.** First "Planned for Monday at 9:41 AM, avoiding stairs", from the answer's `trip`, so the server's "now" shows. Then a total, and a heading for each leg with its distance and minutes, over an `<ol>` of its steps.
   - Distances are in feet, to the nearest 10. They count stairs and elevators by their fixed costs ([§6](#6-routing)), so they're estimates.
   - The total adds up the legs' figures. With failed legs it says how many it counts ("Total for 2 of 3 legs"). A one-leg route has no total.
@@ -89,6 +101,7 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
   - Clicking a step picks it: the map shows its floor and draws only its part of the route solid, so a route that doubles back doesn't look like a fork. The picked step is highlighted in the route's color and marked `aria-pressed`.
     - A step's part is the way to what it says. "Exit JKB" is the walk to that entrance. "Take the stairs to floor 1" is the walk to the stairs, so it shows the floor they're taken from.
     - "Start at …" has nothing to walk, so it shows the next step's part: the way to set off.
+    - A step only outdoors, such as "Start at Pin 1.", has no floor, so the map stays on the floor it's showing.
     - The map moves to fit the step's part, no closer than zoom 19. A step with no part to show, such as arriving at a room behind the same door as the last one, doesn't move it.
     - Clicking the picked step again shows the whole route and fits the map to it. A new route arriving also goes back to the whole route. Changing floors keeps the step picked, and clicking it then goes back to its floor.
   - Screen readers hear "to" and commas instead of "→" and "·".
@@ -151,7 +164,7 @@ One page: a panel (search, trip options, stops, saved plans, directions) beside 
 | `rooms` | Links `JKB` + `3106` to a floor and to the room's door node, where routes start and end. |
 | `users` | One row per account, linked to Supabase Auth. No password column. `role` is `user` or `editor`. |
 | `itineraries` | A saved plan owned by one user, with one `avoid_stairs` setting for the whole plan. |
-| `itinerary_stops` | The plan's rooms in `stop_order`, each with an optional `arrive_by` (class time). |
+| `itinerary_stops` | The plan's stops in `stop_order`, each a room or a dropped pin, with an optional `arrive_by` (class time). |
 
 ### First migration
 
@@ -292,6 +305,21 @@ alter table edges drop constraint edges_edge_type_check,
 
 A ramp edge has a geometry, so the check that only stair and elevator edges may leave `geom` null stays as it is.
 
+### Third migration: pins
+
+`supabase/migrations/20261228215921_stop_pins.sql` lets a saved stop be a dropped pin instead of a room:
+
+```sql
+alter table itinerary_stops
+  alter column room_id drop not null,
+  add column pin extensions.geometry(Point, 4326),
+  add constraint itinerary_stops_room_or_pin check ((room_id is null) <> (pin is null));
+```
+
+- **The check** is true when exactly one of the two is set, so a stop is a room or a pin, never both and never neither.
+- **The pin's spot is saved,** not the node it joins. Reseeding the map renumbers nodes, but a saved pin still works: every route finds its nearest node again.
+- **Saving** unnests four lists side by side (`room_id`, `lng`, `lat`, `arrive_by`). A room's row has a null `lng` and `lat`, and `ST_MakePoint` of nulls is null, so one insert handles both kinds of stop.
+
 ### Room lookup
 
 **Room numbers are stored and looked up in uppercase.** The seed uppercases them when it reads the door points, and the API uppercases both parts of what's typed ([§7](#7-api-express)), so `jkb 1001a` finds JKB 1001A. The room's door is where routes to it start and end, and where the map centers when it's found.
@@ -384,6 +412,14 @@ ORDER BY r.seq;
 - **A 10-stop route takes about 0.25 s** on `campus-dev`, well under the 1 s target.
 - **`pgr_dijkstraVia` is marked "proposed" in pgRouting,** but it works on Supabase's pgRouting 3.4.1. If a later version drops it, call `pgr_dijkstra` once for each pair of consecutive stops.
 
+**Dropped pins.** A pin is a stop at any spot. It joins the graph at the nearest outdoor node (`floor_id` null):
+- **One query finds every pin's node** (`server/lib/pins.js`). `unnest` makes a row per pin, and a `lateral` subquery sorts the outdoor nodes by `ST_Distance(geom::geography, pin::geography)` and keeps the first. That's meters on the ground. Sorting by degrees could pick a farther node, since at BYU a degree of longitude is only about ¾ as long as a degree of latitude. On `campus-dev`, with about 3,700 outdoor nodes, 1 pin takes about 50 ms and 10 take about 150 ms.
+- **A pin more than 100 m from every outdoor node is refused** with `PIN_TOO_FAR`: it's off campus or in the middle of a field.
+- **The route request finds each pin's node again,** so the server never trusts a node from the client.
+- **A pin becomes a stop like a room's:** `{ name: 'Pin 1', node_id, level: null, building: null, open: true }`, named by its order among the pins. It's outdoors, so it's never in a closed building, and `BUILDING_CLOSED` only names rooms. Its steps ("Start at Pin 1.", "Arrive at Pin 2.") have `level` null.
+- **The rooms query left-joins the rooms to the trip,** so a route of only pins still gets one row, with the trip's day and time.
+- **The few meters from a pin to its node** aren't part of the route or its distance. The map draws them dashed.
+
 **Legs.** By default (`strict := false`), `pgr_dijkstraVia` silently skips a leg it can't route, and still returns the legs after it.
 - **Match the legs by their stops.** With n stops, the request expects n − 1 `(start_vid, end_vid)` pairs. Match each pair, in order, to the paths in the result by their start and end nodes, never by `path_id`. A pair with no path is a failed leg.
 - **Two rooms behind one door** (rooms in a suite) share a node. pgRouting skips that pair too, so it's a 0 m leg whose only step is "Arrive at …".
@@ -413,12 +449,13 @@ All responses are JSON. Search and routing are public and rate-limited. Itinerar
 |--------|------|------|-------------|
 | GET | `/api/health` | — | Render's health check. Returns `{ ok: true }` without touching the database, since restarting the server wouldn't fix a database outage. |
 | GET | `/api/rooms?q=JKB%203106` | — | Look up one room. Returns `{ room_id, building, room_number, level, lng, lat }`, or a 404 `ROOM_NOT_FOUND` saying "That room is not mapped". |
+| GET | `/api/pins/nearest?lng=…&lat=…` | — | Where a dropped pin joins the walking paths: `{ lng, lat, distance_m }` of the nearest outdoor node, or a 400 `PIN_TOO_FAR` saying "That spot is too far from a campus path. Drop the pin closer to one." |
 | GET | `/api/buildings` | — | The buildings that have rooms, for the hint before the first stop: `[{ code, name }]`, by code. A building whose outline is loaded but whose floors aren't drawn yet isn't listed. Sent with `Cache-Control: public, max-age=3600`. |
 | GET | `/api/buildings/:code/floors` | — | One building's floor plans as a GeoJSON FeatureCollection, one feature per floor with `properties: { building, level }`. A building with no floors mapped yet has no features; an unknown code is a 404. Sent with `Cache-Control: public, max-age=3600`. |
-| POST | `/api/route` | — | Body `{ room_ids: [..], avoid_stairs, day_of_week?, time? }`. Returns `{ trip, route: FeatureCollection, legs: [...], steps: [...], failed_legs: [...] }`. |
+| POST | `/api/route` | — | Body `{ stops: [{ room_id } \| { lng, lat }], avoid_stairs, day_of_week?, time? }`. Returns `{ trip, route: FeatureCollection, legs: [...], steps: [...], failed_legs: [...] }`. |
 | GET | `/api/itineraries` | ✔ | The user's saved plans, most recently saved first: `[{ itinerary_id, name, avoid_stairs, updated_at, stop_count }]`. |
-| POST | `/api/itineraries` | ✔ | Create `{ name, avoid_stairs, stops: [{ room_id, arrive_by }] }`. Returns a 201 and the plan, as GET one does. |
-| GET | `/api/itineraries/:id` | ✔ | One plan and its stops: `{ itinerary_id, name, avoid_stairs, updated_at, stops }`. Each stop has the shape `/api/rooms` returns, plus `arrive_by` (`HH:MM` or null). |
+| POST | `/api/itineraries` | ✔ | Create `{ name, avoid_stairs, stops }`, each stop a room `{ room_id, arrive_by }` or a pin `{ lng, lat, arrive_by }`. Returns a 201 and the plan, as GET one does. |
+| GET | `/api/itineraries/:id` | ✔ | One plan and its stops: `{ itinerary_id, name, avoid_stairs, updated_at, stops }`. A room stop has the shape `/api/rooms` returns, plus `arrive_by` (`HH:MM` or null). A pin stop is `{ lng, lat, arrive_by }`: the stop with no `room_id`. |
 | PUT | `/api/itineraries/:id` | ✔ | Replace the name, `avoid_stairs` and all stops in one transaction. Sets `updated_at = now()`. Returns the plan, as GET one does. |
 | DELETE | `/api/itineraries/:id` | ✔ | Delete a plan and its stops. A 204 with no body. |
 
@@ -426,7 +463,9 @@ Rules:
 - **Room input:** `^\s*([A-Za-z]{2,5})\s*-?\s*([A-Za-z]?\d{1,4}[A-Za-z]?)\s*$` accepts `JKB 3106`, `jkb3106` and `MARB 130`.
   - Uppercase both the building code and the room number before the lookup ([§5](#room-lookup)).
   - Reject input over 40 characters before trying the pattern. Its back-to-back `\s*` make a long run of spaces slow to reject: 16,000 spaces took 186 ms.
-- **Stops:** 2–10 rooms per route or plan, and never the same room twice in a row. pgRouting finds no path from a node to itself, so a repeated stop would look like a failed leg. Room IDs are whole numbers from 1 to 2³¹ − 1, Postgres's `int`.
+- **Stops:** 2–10 per route or plan, rooms and pins together, and never the same room twice in a row. pgRouting finds no path from a node to itself, so a repeated stop would look like a failed leg. Two pins in a row are fine. Room IDs are whole numbers from 1 to 2³¹ − 1, Postgres's `int`.
+  - A stop is a room `{ room_id }` or a pin `{ lng, lat }`. One with a `lng` or `lat` is a pin, and one with both a `room_id` and a `lng` or `lat` is refused. `lng` is −180 to 180 and `lat` −90 to 90; how far a pin is from a path is checked against the map, with `PIN_TOO_FAR`.
+  - A route whose pin is more than 100 m from every outdoor node gets a 400 `PIN_TOO_FAR` naming it: "Pin 2 is too far from a campus path. Move it closer to one."
 - **Trip time:** `day_of_week` is 0–6 and `time` is `HH:MM`. Both are optional: a missing one is filled in with now in Provo ([§6](#6-routing)).
 - **Ownership:** every itinerary query includes `WHERE user_id = $userId`. A request for someone else's plan gets a **404, not a 403**, so the response doesn't reveal that the plan exists.
   - `itinerary_stops` has no `user_id`, so its queries join to `itineraries` to check the owner.
@@ -437,13 +476,13 @@ Rules:
 - **Route response** ([§6](#6-routing)):
   - `trip` is `{ day_of_week, time, avoid_stairs }`, the values the route was planned for. When the server fills in the time, the UI can show which one it used.
   - Each feature in `route` carries `leg`, `step`, `level` and `edge_type`, so the map can filter by floor and by step. `step` is an index into `steps`. `level` is null unless both ends of the edge are on the same floor: outdoors, at an entrance, or on a ramp between floors.
-  - `legs` lists `{ leg, from, to, distance_m, minutes }` for each leg that routed, with rooms named like `"JKB 3106"`.
+  - `legs` lists `{ leg, from, to, distance_m, minutes }` for each leg that routed, with rooms named like `"JKB 3106"` and pins like `"Pin 1"`.
   - `steps` lists `{ text, leg, level }`.
   - `failed_legs` lists `{ leg, from, to, reason, message }`, where `reason` is `BUILDING_CLOSED`, `STAIRS_ONLY` or `NO_PATH`.
 - **Unknown API paths** get a JSON 404 with code `NOT_FOUND`. Without it, they would fall through to the catch-all and get `index.html` with a 200 ([§11](#11-setup-and-deployment)).
 - **Errors** all have the same shape: `{ "error": { "code": "ROOM_NOT_FOUND", "message": "That room is not mapped" } }`.
   - The status is 400 for bad input, 401 for a missing or invalid token, 404 for not found, and 429 when rate limited.
-  - The codes: `BAD_REQUEST` (including a body that isn't JSON, or is over 20 KB), `BAD_ROOM_FORMAT`, `ROOM_NOT_FOUND` (404 from `/api/rooms`; 400 from `/api/route` and when saving a plan), `BUILDING_NOT_FOUND`, `ITINERARY_NOT_FOUND`, `NOT_FOUND`, `UNAUTHORIZED` and `RATE_LIMITED`.
+  - The codes: `BAD_REQUEST` (including a body that isn't JSON, or is over 20 KB), `BAD_ROOM_FORMAT`, `ROOM_NOT_FOUND` (404 from `/api/rooms`; 400 from `/api/route` and when saving a plan), `PIN_TOO_FAR` (400 from `/api/pins/nearest` and `/api/route`), `BUILDING_NOT_FOUND`, `ITINERARY_NOT_FOUND`, `NOT_FOUND`, `UNAUTHORIZED` and `RATE_LIMITED`.
   - Anything else is a 500 with code `INTERNAL` and a generic message. The details are logged on the server, never sent: a database error can name the host, a table or a column.
   - A route with failed legs is still a 200.
 
@@ -471,7 +510,7 @@ The browser is untrusted. Express enforces every access rule ([§3](#3-architect
 **Application**
 - Use parameterized SQL everywhere, with `format(%L)` inside pgRouting's edge query.
 - Validate the room format, stop count and flags. JSON bodies are capped at 20 KB; the biggest real one, a 10-stop route, is well under 1 KB.
-- **Rate limits.** Limit `/api/rooms` to 120 requests a minute and `/api/route` to 60, from each IP address, with `express-rate-limit`.
+- **Rate limits.** Limit `/api/rooms` to 120 requests a minute and `/api/route` to 60, from each IP address, with `express-rate-limit`. `/api/pins` shares the room search's limiter, so the two share one count of 120 a minute.
   - They're generous because many students on campus Wi-Fi can share one address.
   - Over the limit is a 429 with code `RATE_LIMITED`, and the `RateLimit` headers say when to try again.
 - **`trust proxy` is set to 1.** Render's proxy is the one hop in front of Express. Trusting it makes `req.ip` the student's address from `X-Forwarded-For`; without it, every request has the proxy's address, and everyone shares one rate limit.
@@ -694,6 +733,10 @@ A domain name is optional and costs about $12/year. Avoid tile providers that ch
   - a request with no token gets a 401
   - the Data API returns `[]` or a `permission denied` error, never rows
 - **Itineraries:** reordering stops and saving works, and the replace-all-stops transaction rolls back cleanly on error.
+- **Pins:**
+  - the nearest outdoor node is found, and a pin far from every path is refused, both when it's dropped and in a route
+  - a route from a pin into a building reaches the room, and pins anywhere in the list are named in order
+  - a saved pin comes back as `{ lng, lat, arrive_by }`, and a stop that's neither a room nor a pin breaks the table's check
 - **Validation and errors:**
   - fewer than 2 stops, more than 10, or the same room twice in a row gets a 400
   - every error has the `{ error: { code, message } }` shape

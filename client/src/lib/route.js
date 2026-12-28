@@ -48,6 +48,12 @@ export function viewOfStep({ route, steps }, index) {
 }
 
 /**
+ * The floor to show for a step, from viewOfStep. A step that's only outdoors, such as "Start
+ * at Pin 1", has no floor (null), so the map stays on the floor it's showing.
+ */
+export const stepLevel = (view, level) => view.level ?? level;
+
+/**
  * The box around every line of the route and every stop, for map.fitBounds.
  * The stops count too, because a leg that failed has no line.
  * @returns {[[number, number], [number, number]] | null}  [[west, south], [east, north]]
